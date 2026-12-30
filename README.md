@@ -34,7 +34,7 @@ This plugin does the opposite:
 | | Other CPA plugins | This plugin |
 | --- | --- | --- |
 | Growth centre (`/v2/report`, heatmap, streak) | CN realm only | **CN + Global** |
-| Daily credit reward on Global accounts | ✗ | ✅ **30 credits/day** |
+| Daily check-in on CN and Global accounts | limited or skipped | **separate immediate check-in; reward varies by plan** |
 | 429 / `code 6004` / credit-exhaustion failover | falls through to the host | **in-plugin, per-account** |
 | Per-request credit / token log | ✗ | ✅ **JSONL + panel** |
 | Per-realm model catalog and prefix | hardcoded | ✅ **Model Manager** |
@@ -43,7 +43,7 @@ This plugin does the opposite:
 
 ## Features
 
-### 1. Daily credit reward for Global accounts (headline)
+### 1. Legacy growth activity reward for Global accounts (retained)
 
 Global accounts can earn **30 credits/day per account** through the growth centre, with
 no desktop app required.
@@ -94,12 +94,22 @@ rather than a claim.
 **Bonus:** consecutive days also unlock streak tiers (`14d` → +50 credits,
 `28d` → +150 credits) on top of the daily amount.
 
-### 2. CN daily check-in
+### 2. CN and Global daily check-in
 
 CN accounts keep their own reward path: a daily check-in worth **100 credits/day** plus
 500/month. The plugin runs it at **09:00 / 21:00** in the CPA process timezone when
 `checkin_auto` is on, and the panel offers a per-row **Check in** button and a **Check all**
 bulk action. Check-ins are serialized per account so two browser tabs cannot double-submit.
+
+Global accounts also have separate daily check-in on the same schedule and controls.
+It uses `/v2/billing/meter/checkin-activity-status` and `/v2/billing/meter/daily-checkin`
+with the WorkBuddyAI check-in client identity, and reports the credit amount returned
+for that check-in rather than assuming 30 credits or the old Bonus Pack mechanism.
+Check-in and activity state are separate; `daily_bonus` still controls only the legacy
+growth reward. Existing credentials, authentication and model settings do not change.
+Global check-in does not submit without an active, unchecked status, and does not
+automatically replay an ambiguous submission. Actual eligibility and rewards remain
+subject to the account and upstream policy.
 
 ### 3. In-plugin account failover
 

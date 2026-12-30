@@ -1,7 +1,7 @@
-// checkin.go implements daily check-in for CN accounts: the manual
+// checkin.go implements daily check-in for CN and Global accounts: the manual
 // handleManualCheckin endpoint, the 09:00 / 21:00 auto scheduler, and the
 // per-account mutex that prevents duplicate check-ins from racing browser
-// tabs. Global accounts are excluded — they use one-shot trial claims instead.
+// tabs. Global check-in is separate from the growth activity daily reward.
 package main
 
 import (
@@ -87,8 +87,8 @@ func schedulerLoop(stop chan struct{}) {
 }
 
 // runAutoCheckin is the scheduled lifecycle tick (09:00 / 21:00).
-// CN: optional daily check-in, then reconcile (disable exhausted / reenable after credits).
-// Global: no auto trial (one-shot claim is manual only); reconcile may delete exhausted auths.
+// CN/Global: optional daily check-in, then reconcile (disable CN or delete Global when exhausted).
+// Trial remains manual-only. The growth beacon keeps its own daily_bonus switch.
 //
 // v0.6.31: per-account work runs concurrently (sem=4) — was serial, so N accounts
 // meant 3N serial HTTP round-trips on the billing API. Matches the pattern used
@@ -138,70 +138,16 @@ func processAutoCheckinAccount(f pluginapi.HostAuthFileEntry, doCheckin bool) {
 				return
 			}
 			loaded = true
-			if isGlobalDomain(sa.Auth.Domain) {
-				// Global: never check-in or auto-claim trial. Lifecycle only.
-				// Invalidate cache (copy entry, set credits=nil, keep plan/checkin).
-				if v, ok := accountCache.Load(f.ID); ok {
-					if e, ok2 := v.(*accountCacheEntry); ok2 {
-						fresh := *e
-						fresh.credits = nil
-						fresh.fetched = time.Now()
-						accountCache.Store(f.ID, &fresh)
-					}
-				}
-				return
-			}
-			// CN: daily check-in when enabled.
-			ci, err := fetchCheckinStatus(sa)
-			switch {
-			case err != nil:
-				fmt.Fprintf(os.Stderr, "[workbuddy] checkin: auth=%s status=failed detail=%s\n",
-					traceSafeID(f.AuthIndex), truncateRedacted(err.Error(), 160))
-			case ci == nil || !ci.Active:
-				fmt.Fprintf(os.Stderr, "[workbuddy] checkin: auth=%s status=inactive\n", traceSafeID(f.AuthIndex))
-			case ci.TodayCheckedIn:
-				fmt.Fprintf(os.Stderr, "[workbuddy] checkin: auth=%s status=already streak=%d\n",
-					traceSafeID(f.AuthIndex), ci.StreakDays)
-			}
-			if err == nil && ci != nil && ci.Active && !ci.TodayCheckedIn {
-				if _, callErr := performCheckinCall(sa); callErr == nil {
-					// Refresh once after a successful checkin call so cache reflects
-					// the post-call state. If the status call fails keep the pre-call
-					// snapshot rather than dropping it.
-					if ci2, _ := fetchCheckinStatus(sa); ci2 != nil {
-						ci = ci2
-					}
-					// Check-in grants credits; refresh the cache immediately.
+			out := checkinAccount(f.AuthIndex, f.ID, sa, false)
+			if out["error"] == nil && out["reason"] != "already" {
+				if isGlobalDomain(sa.Auth.Domain) && out["success"] == true {
+					invalidateAccountCredits(f.ID, sa.Account.UID)
+				} else if out["success"] == true {
+					// Keep the existing CN post-check-in credit refresh.
 					if cr2, crErr := fetchUserResource(sa); crErr == nil && cr2 != nil {
-						if v, ok := accountCache.Load(f.ID); ok {
-							if prev, ok2 := v.(*accountCacheEntry); ok2 {
-								fresh := *prev
-								fresh.credits = cr2
-								fresh.fetched = time.Now()
-								accountCache.Store(f.ID, &fresh)
-							}
-						}
+						replaceAccountCredits(f.ID, cr2)
 					}
-					fmt.Fprintf(os.Stderr, "[workbuddy] checkin: auth=%s status=checked credit=%d streak=%d\n",
-						traceSafeID(f.AuthIndex), ci.DailyCredit, ci.StreakDays)
-				} else {
-					fmt.Fprintf(os.Stderr, "[workbuddy] checkin: auth=%s status=failed detail=%s\n",
-						traceSafeID(f.AuthIndex), truncateRedacted(callErr.Error(), 160))
 				}
-			}
-			// Refresh cache with latest checkin status (merge, don't wipe credits/plan).
-			if ci != nil {
-				var prev *accountCacheEntry
-				if v, ok := accountCache.Load(f.ID); ok {
-					prev, _ = v.(*accountCacheEntry)
-				}
-				entry := &accountCacheEntry{checkin: ci, fetched: time.Now()}
-				if prev != nil {
-					entry.credits = prev.credits
-					entry.plan = prev.plan
-					entry.daily = prev.daily // keep the growth-day state
-				}
-				accountCache.Store(f.ID, entry)
 			}
 		}()
 		if loaded && lifecycleEnabled() {
@@ -309,8 +255,10 @@ func handleManualCheckin(req pluginapi.ManagementRequest) map[string]any {
 // checkinOneAccount performs the daily check-in for one account with the
 // minimum number of round-trips:
 //
-//	hostAuthGet ×1 (RPC) → domain gate → fetchCheckinStatus ×1 (failure
-//	tolerated, upstream is idempotent) → performCheckinCall ×1.
+//	hostAuthGet ×1 (RPC) → fetchCheckinStatus ×1 → performCheckinCall ×1.
+//	CN tolerates a failed probe and keeps its existing post-call refresh.
+//	Global does not submit without an active, unchecked probe and never
+//	automatically replays an ambiguous submission.
 //
 // No lock-held re-reads, no lifecycle reconcile (that is the scheduled
 // runAutoCheckin path's job), no redundant status refetches. Cache updates
@@ -328,38 +276,112 @@ func checkinOneAccount(f pluginapi.HostAuthFileEntry) map[string]any {
 		return out
 	}
 	out["nickname"] = sa.Account.Nickname
+	res := checkinAccount(f.AuthIndex, f.ID, sa, true)
+	for k, v := range res {
+		out[k] = v
+	}
+	return out
+}
 
-	if isGlobalDomain(sa.Auth.Domain) {
-		out["success"] = false
-		out["skipped"] = true
-		out["reason"] = "global"
-		out["message"] = "国际版账号不支持签到，请使用领取专家加油包"
+// checkinAccount expects the caller to hold the account mutation lock. It
+// returns a fresh status/result map, never a snapshot that could race a newer
+// writer. The final probe resolves ambiguous Global submissions and refreshes
+// the check-in cache; CN retains its best-effort post-call fallback.
+func checkinAccount(authIndex, authID string, sa *storedAuth, verbose bool) map[string]any {
+	out := map[string]any{}
+	global := isGlobalDomain(sa.Auth.Domain)
+	fail := func(err error) map[string]any {
+		out["success"], out["error"] = false, err.Error()
 		return out
 	}
-
-	// Status probe: a failure here is NOT fatal — the check-in call below is
-	// idempotent upstream and its business message tells us "already" anyway.
-	ci, ciErr := fetchCheckinStatus(sa)
-	if ciErr == nil && ci != nil && ci.TodayCheckedIn {
-		mergeCheckinCache(f.ID, ci)
-		out["success"] = true
-		out["skipped"] = true
-		out["reason"] = "already"
-		out["message"] = "already checked in today"
-		out["streak_days"] = ci.StreakDays
-		out["daily_credit"] = ci.DailyCredit
+	ci, err := fetchCheckinStatus(sa)
+	if global {
+		if err != nil {
+			return fail(err)
+		}
+		if ci == nil {
+			return fail(fmt.Errorf("global checkin status missing"))
+		}
+		if !ci.Active {
+			mergeCheckinCache(authID, ci)
+			out["success"], out["skipped"], out["reason"], out["message"] = false, true, "inactive", "当前签到活动未开启"
+			return out
+		}
+		if ci.TodayCheckedIn {
+			mergeCheckinCache(authID, ci)
+			if verbose {
+				out["success"], out["skipped"], out["reason"] = true, true, "already"
+				out["message"], out["streak_days"], out["daily_credit"] = "already checked in today", ci.StreakDays, ci.DailyCredit
+			} else {
+				fmt.Fprintf(os.Stderr, "[workbuddy] checkin: auth=%s status=already streak=%d\n", traceSafeID(authIndex), ci.StreakDays)
+			}
+			return out
+		}
+	} else if err != nil {
+		ci = nil
+	} else if ci == nil || !ci.Active {
+		if verbose {
+			fmt.Fprintf(os.Stderr, "[workbuddy] checkin: auth=%s status=inactive\n", traceSafeID(authIndex))
+		}
+	} else if ci.TodayCheckedIn {
+		mergeCheckinCache(authID, ci)
+		if verbose {
+			out["success"], out["skipped"], out["reason"] = true, true, "already"
+			out["message"], out["streak_days"], out["daily_credit"] = "already checked in today", ci.StreakDays, ci.DailyCredit
+		} else {
+			fmt.Fprintf(os.Stderr, "[workbuddy] checkin: auth=%s status=already streak=%d\n", traceSafeID(authIndex), ci.StreakDays)
+		}
 		return out
 	}
 
 	res, err := performCheckinCall(sa)
 	if err != nil {
-		out["error"] = err.Error()
-		out["success"] = false
-		return out
+		return fail(err)
 	}
 	for k, v := range res {
 		out[k] = v
 	}
+	if global {
+		if out["success"] != true {
+			if out["reason"] == "already" {
+				mergeCheckinCache(authID, &checkinSummary{TodayCheckedIn: true})
+			} else if _, hasError := out["error"]; !hasError {
+				// Reconcile the outcome without replaying. The submit may have
+				// succeeded even when the signed response could not be parsed.
+				if ci2, err2 := fetchCheckinStatus(sa); err2 == nil && ci2 != nil && ci2.TodayCheckedIn {
+					mergeCheckinCache(authID, ci2)
+					delete(out, "error")
+					out["success"], out["skipped"], out["reason"] = true, true, "already"
+					if verbose {
+						out["streak_days"] = ci2.StreakDays
+						out["daily_credit"] = ci2.DailyCredit
+					}
+				} else if !verbose {
+					fmt.Fprintf(os.Stderr, "[workbuddy] checkin: auth=%s status=failed\n", traceSafeID(authIndex))
+				}
+			}
+			return out
+		}
+		// The signed response is evidence of this submission's grant. A status
+		// read cannot erase it, and a credits read failure cannot fabricate a
+		// delta or a failed check-in.
+		ci2, err2 := fetchCheckinStatus(sa)
+		if err2 == nil && ci2 != nil {
+			// A signed check-in is authoritative for today's checked state even
+			// when a read-through status cache still returns the earlier false.
+			if !ci2.TodayCheckedIn {
+				ci2.TodayCheckedIn = true
+				if out["streak_days"] != nil {
+					ci2.StreakDays = jsonI64(out, "streak_days")
+				}
+			}
+			mergeCheckinCache(authID, ci2)
+		} else {
+			mergeCheckinCache(authID, &checkinSummary{TodayCheckedIn: true})
+		}
+		return out
+	}
+
 	// Business soft-fail ("already checked in" family) → done, not failure.
 	if msg, _ := out["message"].(string); msg != "" && out["success"] == false {
 		low := strings.ToLower(msg)
@@ -373,12 +395,26 @@ func checkinOneAccount(f pluginapi.HostAuthFileEntry) map[string]any {
 		out["success"] = true
 	}
 
-	// Post-call cache refresh: one extra status fetch at most; on failure
-	// write a TodayCheckedIn placeholder rather than leaving the panel stale.
-	if ci2, err2 := fetchCheckinStatus(sa); err2 == nil && ci2 != nil {
-		mergeCheckinCache(f.ID, ci2)
+	if verbose {
+		// CN post-call cache refresh: one extra status fetch at most; on failure
+		// write a TodayCheckedIn placeholder rather than leaving the panel stale.
+		if ci2, err2 := fetchCheckinStatus(sa); err2 == nil && ci2 != nil {
+			mergeCheckinCache(authID, ci2)
+		} else {
+			mergeCheckinCache(authID, &checkinSummary{TodayCheckedIn: true})
+		}
 	} else {
-		mergeCheckinCache(f.ID, &checkinSummary{TodayCheckedIn: true})
+		ci2, err2 := fetchCheckinStatus(sa)
+		if err2 == nil && ci2 != nil {
+			ci = ci2
+		}
+		if ci != nil {
+			mergeCheckinCache(authID, ci)
+		}
+		if out["success"] == true && ci != nil {
+			fmt.Fprintf(os.Stderr, "[workbuddy] checkin: auth=%s status=checked credit=%d streak=%d\n",
+				traceSafeID(authIndex), ci.DailyCredit, ci.StreakDays)
+		}
 	}
 	return out
 }
@@ -394,8 +430,6 @@ func logCheckinOutcome(authIndex string, out map[string]any) {
 	switch {
 	case out["error"] != nil:
 		status = "failed"
-	case out["reason"] == "global":
-		status = "unsupported" // Global has no check-in; it uses the growth report
 	case out["reason"] == "already" || out["skipped"] == true:
 		status = "already"
 	}
@@ -424,8 +458,21 @@ func mergeCheckinCache(authID string, ci *checkinSummary) {
 	if prev != nil {
 		entry.credits = prev.credits
 		entry.plan = prev.plan
+		entry.daily = prev.daily // Keep the independent growth-reward snapshot.
 	}
 	accountCache.Store(authID, entry)
+}
+
+// replaceAccountCredits only replaces the credit snapshot; the growth report
+// and current check-in belong to different reward mechanisms.
+func replaceAccountCredits(authID string, cr *creditsSummary) {
+	if v, ok := accountCache.Load(authID); ok {
+		if e, ok2 := v.(*accountCacheEntry); ok2 {
+			fresh := *e
+			fresh.credits, fresh.fetched = cr, time.Now()
+			accountCache.Store(authID, &fresh)
+		}
+	}
 }
 
 // pruneCheckinLocks removes idle lock entries for accounts no longer known to

@@ -26,7 +26,7 @@ type rpcHostAuthGetResponse struct {
 
 // hostAuthList returns all workbuddy credentials known to the host.
 func hostAuthList() ([]pluginapi.HostAuthFileEntry, error) {
-	raw, err := hostCall(pluginabi.MethodHostAuthList, nil)
+	raw, err := hostCallFn(pluginabi.MethodHostAuthList, nil)
 	if err != nil {
 		return nil, err
 	}

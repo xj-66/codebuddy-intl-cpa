@@ -439,13 +439,12 @@ func reconcileByUID(uid string, status int, body string) {
 // fetch hits upstream. Call after a successful chat completion — otherwise a
 // short TTL cache makes "used" look frozen while the user is burning credits.
 func invalidateAccountCredits(authID, authUID string) {
-	// Invalidate credits only — keep plan/checkin in cache.
+	// Invalidate credits only — keep plan, check-in and growth snapshots.
 	invalidateCredits := func(id string) {
 		if v, ok := accountCache.Load(id); ok {
 			if e, ok2 := v.(*accountCacheEntry); ok2 {
 				fresh := *e
 				fresh.credits = nil
-				fresh.fetched = time.Now()
 				accountCache.Store(id, &fresh)
 			}
 		}

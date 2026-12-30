@@ -108,7 +108,7 @@ type hostAuthPhysical struct {
 
 func hostAuthGetPhysical(authIndex string) (*hostAuthPhysical, error) {
 	body, _ := json.Marshal(map[string]string{"auth_index": authIndex})
-	raw, err := hostCall(pluginabi.MethodHostAuthGet, body)
+	raw, err := hostCallFn(pluginabi.MethodHostAuthGet, body)
 	if err != nil {
 		return nil, err
 	}

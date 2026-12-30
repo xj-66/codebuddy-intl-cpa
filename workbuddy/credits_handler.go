@@ -7,7 +7,6 @@ import (
 	"encoding/json"
 	"path/filepath"
 	"strings"
-	"time"
 
 	"github.com/router-for-me/CLIProxyAPI/v7/sdk/pluginapi"
 )
@@ -186,15 +185,8 @@ func handleClaimTrial(req pluginapi.ManagementRequest) map[string]any {
 					rememberTrialClaimed(authIndex)
 				}
 			}
-			// Invalidate credits cache (copy entry, set credits=nil, keep plan/checkin).
-			if v, ok := accountCache.Load(f.ID); ok {
-				if e, ok2 := v.(*accountCacheEntry); ok2 {
-					fresh := *e
-					fresh.credits = nil
-					fresh.fetched = time.Now()
-					accountCache.Store(f.ID, &fresh)
-				}
-			}
+			// Trial can change the balance; it is unrelated to check-in or growth status.
+			invalidateAccountCredits(f.ID, sa.Account.UID)
 		}()
 		if sa != nil && lifecycleEnabled() {
 			_, _ = reconcileOneAccount(authIndex, f.ID, true)

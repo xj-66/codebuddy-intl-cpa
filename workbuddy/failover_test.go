@@ -1,6 +1,7 @@
 package main
 
 import (
+	"encoding/json"
 	"errors"
 	"fmt"
 	"strings"
@@ -103,16 +104,51 @@ func TestMarkCooldown_PastResetFallsBackToDefaultWindow(t *testing.T) {
 func stubAuthSources(t *testing.T, files []pluginapi.HostAuthFileEntry, creds map[string]*storedAuth) {
 	t.Helper()
 	prevList, prevGet := authListSource, authGetSource
+	rawJSON := make(map[string]json.RawMessage, len(creds))
+	for idx, sa := range creds {
+		raw, err := json.Marshal(map[string]any{
+			"type": providerName, "auth": sa.Auth, "account": sa.Account,
+		})
+		if err != nil {
+			t.Fatal(err)
+		}
+		rawJSON[idx] = raw
+	}
 	authListSource = func() ([]pluginapi.HostAuthFileEntry, error) { return files, nil }
 	authGetSource = func(idx string) (*storedAuth, error) {
-		if sa, ok := creds[idx]; ok {
-			return sa, nil
+		if _, ok := creds[idx]; ok {
+			// Match hostAuthGet's fresh decode: neither read mutates or leaks
+			// synthetic rawJSON into other tests using the same fixture.
+			return parseStored(rawJSON[idx])
 		}
 		return nil, errors.New("no cred")
+	}
+	// hostAuthGetBundle (dashboard/lifecycle) bypasses hostAuthGet. Wire its
+	// host RPC to the same in-memory fixture so no live auth store is reached.
+	prevHostCall := hostCallFn
+	hostCallFn = func(method string, raw []byte) ([]byte, error) {
+		if method != "host.auth.list" && method != "host.auth.get" {
+			return nil, errors.New("unexpected host call in test fixture")
+		}
+		var req struct {
+			AuthIndex string `json:"auth_index"`
+		}
+		if method == "host.auth.get" {
+			if err := json.Unmarshal(raw, &req); err != nil {
+				return nil, err
+			}
+			value, ok := rawJSON[req.AuthIndex]
+			if !ok {
+				return nil, errors.New("no cred")
+			}
+			return okEnvelope(map[string]any{"auth_index": req.AuthIndex, "json": value})
+		}
+		return okEnvelope(rpcHostAuthListResponse{Files: files})
 	}
 	invalidateAuthListCache()
 	t.Cleanup(func() {
 		authListSource, authGetSource = prevList, prevGet
+		hostCallFn = prevHostCall
 		invalidateAuthListCache()
 	})
 }

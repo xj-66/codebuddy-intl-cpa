@@ -470,7 +470,7 @@ button .spin{border-color:var(--on-acc);border-top-color:transparent}
     <button class="sec" onclick="checkinAll(this)"><span data-i18n="全部签到">全部签到</span></button>
     <button class="sec" onclick="claimTrialAll(this)" title="仅限国际账号 · 每个账号限领一次" data-i18n-title="仅限国际账号 · 每个账号限领一次"><span data-i18n="全部领取">全部领取</span></button>
     <button class="sec" onclick="reportAll(this)" title="为今天还没点亮的国际账号立即发送 report；已点亮会跳过" data-i18n-title="为今天还没点亮的国际账号立即发送 report；已点亮会跳过"><span data-i18n="全部报告">全部报告</span></button>
-    <label class="toggle" title="仅限国内账号，每日 09:00 / 21:00 自动签到" data-i18n-title="仅限国内账号，每日 09:00 / 21:00 自动签到"><input type="checkbox" id="autoToggle" onchange="toggleAuto(this.checked)"> <span data-i18n="自动签到（国内）">自动签到（国内）</span></label>
+    <label class="toggle" title="国内与国际账号，每日 09:00 / 21:00 自动签到；与每日活跃奖励独立" data-i18n-title="国内与国际账号，每日 09:00 / 21:00 自动签到；与每日活跃奖励独立"><input type="checkbox" id="autoToggle" onchange="toggleAuto(this.checked)"> <span data-i18n="自动签到">自动签到</span></label>
     <label class="toggle" title="国际账号每日运行 4 次（08:00/12:00/16:00/20:00），点亮活跃日后次日可获得 30 积分奖励包" data-i18n-title="国际账号每日运行 4 次（08:00/12:00/16:00/20:00），点亮活跃日后次日可获得 30 积分奖励包"><input type="checkbox" id="bonusToggle" onchange="toggleBonus(this.checked)"> <span data-i18n="每日奖励（国际）">每日奖励（国际）</span></label>
     <label class="language-control" title="OAuth 登录由哪个区域签发：国际 = codebuddy.ai（国际账号，登录页停留在 .ai）；国内 = copilot.tencent.com（会跳转到 .cn）" data-i18n-title="OAuth 登录由哪个区域签发：国际 = codebuddy.ai（国际账号，登录页停留在 .ai）；国内 = copilot.tencent.com（会跳转到 .cn）"><span data-i18n="登录区域">登录区域</span><select id="regionSel" onchange="setRegion(this.value)"><option value="intl" data-i18n="国际（codebuddy.ai）">国际（codebuddy.ai）</option><option value="cn" data-i18n="国内（copilot.tencent.com）">国内（copilot.tencent.com）</option></select></label>
     <span class="toggle" id="svtime"></span>
@@ -751,7 +751,6 @@ const PANEL_LANGUAGE_KEY = "workbuddy-panel-language";
 const PANEL_EN = {
   "<span class=\"spin\"></span>处理中…": "<span class=\"spin\"></span>Processing…",
   " 剩余 / 共 ": " left / ",
-  " 积分": " credits",
   "<div class=\"pb\"><div class=\"pb-label\"><span>积分</span><span class=\"spin\"></span>加载中…</span></div><div class=\"pb-track\"><div class=\"pb-bar\" style=\"width:0%\"></div></div></div>": "<div class=\"pb\"><div class=\"pb-label\"><span>Credits</span><span class=\"spin\"></span>Loading…</span></div><div class=\"pb-track\"><div class=\"pb-bar\" style=\"width:0%\"></div></div></div>",
   " · 数据时间 ": " · snapshot ",
   " 个积分包": " packs",
@@ -800,11 +799,12 @@ const PANEL_EN = {
   " · 自动状态处理 ": " · lifecycle ",
   " 项": " items",
   "：签到失败": "：check-in failed",
-  "：国际账号无需签到": "：Global doesn't need check-in",
+  "：当前签到活动未开启": "：Check-in is not active for this account",
   "可领取专家体验包": "Use Claim Expert Pack instead",
   "：今日已签到": "：Already checked in today",
   "：签到成功": "：Check-in successful",
   " 积分 · 连续签到 ": " credits · streak ",
+  " 积分": " credits",
   " 天": " days",
   "未知结果": "Unknown",
   "签到请求失败": "Check-in request failed",
@@ -820,9 +820,7 @@ const PANEL_EN = {
   " 个已完成": " already",
   " 个成功": " ok",
   "无需签到": "Nothing to check in",
-  "国内账号今日已签到 · 已跳过国际账号": "CN checked today · Global skipped",
-  "没有需要签到的国内账号": "No CN accounts need check-in",
-  "国际账号无需签到": "Global accounts don't check in",
+  "签到尚未确认，请查看状态": "Check-in is not confirmed yet; check status",
   "没有需要签到的账号": "No accounts need check-in",
   "领取失败": "Claim failed",
   "：已领取过": "：Already claimed",
@@ -871,7 +869,7 @@ const PANEL_EN = {
   "国内账号": "CN accounts",
   "已耗尽账号": "Exhausted accounts",
   "CodeBuddy 账号管理": "CodeBuddy Accounts Panel",
-  "积分余额 · 国内账号每日签到（09:00/21:00）· 国际账号每日奖励 · 国际账号专家体验包限领一次 · 积分耗尽后自动禁用/删除": "Credit balance · CN daily check-in (09:00/21:00) · Global daily bonus · Global expert pack one-time claim · auto disable/delete on exhaustion",
+  "积分余额 · 国内与国际账号每日签到（09:00/21:00）· 国际成长活跃奖励独立运行 · 国际账号专家体验包限领一次 · 积分耗尽后自动禁用/删除": "Credit balance · CN and Global daily check-in (09:00/21:00) · separate Global growth activity bonus · Global expert pack one-time claim · auto disable/delete on exhaustion",
   "访问账号数据需要管理密钥。从 CPA 主面板打开时会自动获取密钥。请勿使用错误密钥反复尝试，以免 IP 被封禁。": "A management key is required to access account data. It is picked up automatically when opened from the CPA main panel. Avoid repeated attempts with an incorrect key to prevent an IP ban.",
   "请输入管理密钥": "Management key",
   "连接": "Connect",
@@ -880,8 +878,7 @@ const PANEL_EN = {
   "全部签到": "Check-in All",
   "全部领取": "Claim All",
   "仅限国际账号 · 每个账号限领一次": "Global only · one-time per account",
-  "仅限国内账号，每日 09:00 / 21:00 自动签到": "CN accounts only, daily at 09:00 / 21:00",
-  "自动签到（国内）": "Auto check-in (CN)",
+  "国内与国际账号，每日 09:00 / 21:00 自动签到；与每日活跃奖励独立": "CN and Global accounts, daily at 09:00 / 21:00; separate from the daily activity bonus",
   "国际账号每日运行 4 次（08:00/12:00/16:00/20:00），点亮活跃日后次日可获得 30 积分奖励包": "Global accounts, four times daily (08:00/12:00/16:00/20:00). An active day earns a 30-credit bonus pack the following day.",
   "每日奖励（国际）": "Daily bonus (Global)",
   "登录区域": "Login region",
@@ -897,7 +894,7 @@ const PANEL_EN = {
   "取消选择": "Clear selection",
   "刷新完成": "Refresh done",
   "签到完成": "Check-in done",
-  "没有国内账号": "No CN account selected",
+  "没有可签到账号": "No accounts selected for check-in",
   "账号": "Account",
   "区域": "Region",
   "并发": "Capacity",
@@ -1377,15 +1374,14 @@ function card(a){
   const isGlobal=region==="global";
   const disabled=!!a.disabled;
   const regionBadge=`<span class="badge ${region}">${isGlobal?tr("国际"):tr("国内")}</span>`;
-  // CN: check-in button; Global: claim expert pack button (or Claimed if trial_claimed)
-  let actionHTML;
+  // Trial and activity reporting stay available alongside daily check-in.
+  const checked=!!(ci.today_checked_in);
+  const checkinBtn=`<button type="button" class="${checked?"done":"sec"}" data-action="checkin" data-auth-index="${esc(a.auth_index)}"${checked?" disabled=\"disabled\"":""}>${checked?tr("已签到"):tr("签到")}</button>`;
+  let claimBtn="";
   if(isGlobal){
-    actionHTML=a.trial_claimed
+    claimBtn=a.trial_claimed
       ? `<button class="done" disabled="disabled">${tr("已领取")}</button>`
       : `<button class="sec" data-action="claim" data-auth-index="${esc(a.auth_index)}">${tr("领取专家体验包")}</button>`;
-  }else{
-    const checked=ci.today_checked_in;
-    actionHTML=`<button class="${checked?"done":"sec"}" data-action="checkin" data-auth-index="${esc(a.auth_index)}"${checked?" disabled=\"disabled\"":""}>${checked?tr("已签到"):tr("签到")}</button>`;
   }
   // Card view mirrors the table: report/check-in only, no per-card refresh.
   const reportBtn=(a.region||"cn")==="global"
@@ -1411,7 +1407,7 @@ function card(a){
   <div class="uid">${esc(a.uid||"")} · ${esc(a.name||"")}</div>
   ${progressHTML(cr)}
   ${a.error?`${tr("<div class=\"row\"><span class=\"k\">错误</span><span class=\"v err\">")}${esc(a.error)}</span></div>`:""}
-  <div class="actions">${reportBtn}${actionHTML}</div>
+  <div class="actions">${checkinBtn}${claimBtn}${reportBtn}</div>
   </div>`;
 }
 // -----------------------------------------------------------------------------
@@ -1495,33 +1491,16 @@ function creditMixOf(a){
   }
   return {monthly, dailies};
 }
-// Daily report (Global, growth beacon) vs check-in (CN). Both are once a day;
-// only the Global bonus is credited later (overnight), CN credits immediately.
+// Check-in is an independent daily action for both realms. The growth report
+// stays in the API/action area; its lit status must not mask a check-in state.
 function dailyOf(a){
-  if((a.region||"cn")==="cn"){
-    // No check-in data yet (cold cache right after a restart) is NOT the same as
-    // an inactive activity: claiming "Inactive" there was simply wrong.
-    if(!a.checkin) return {pill:"pill-off", label:"—", sub:tr("暂无签到数据"), rank:4};
-    const ci=a.checkin;
-    if(!ci.active) return {pill:"pill-off", label:tr("未启用"), sub:"", rank:2};
-    const sub=(ci.streak_days||0)+"d";
-    return ci.today_checked_in
-      ? {pill:"pill-done", label:tr("已签到"), sub:sub, rank:0, title:tr("已签到")+" · "+(ci.streak_days||0)+tr(" 天连续")}
-      : {pill:"pill-wait", label:tr("未签到"), sub:sub, rank:1, title:tr("未签到")+" · "+(ci.streak_days||0)+tr(" 天连续")};
-  }
-  // Global: lit/score come from the growth heatmap (authoritative — the host's
-  // own report timer may be what lit the day), status from our own attempt.
-  const d=a.daily;
-  if(!d) return {pill:"pill-off", label:"—", sub:tr("暂无报告记录"), rank:4};
-  if(d.status==="failed" && !d.lit) return {pill:"pill-err", label:tr("报告失败"), sub:d.detail||"", rank:3};
-  if(d.lit){
-    const streak=(d.lit_days||[]).length;
-    // Compact: "score 2 · 14d". The cell carries a title with the long form.
-    return {pill:"pill-done", label:tr("已点亮"), sub:"score "+(d.score||0)+(streak?" · "+streak+"d":""), rank:0,
-            title:tr("已点亮")+" · score "+(d.score||0)+(streak?" · "+streak+tr(" 天连续"):"")};
-  }
-  const sub = d.last_lit ? tr("上次点亮 ")+d.last_lit : (d.detail||tr("尚未点亮"));
-  return {pill:"pill-wait", label:tr("未点亮"), sub:sub, rank:1};
+  if(!a.checkin) return {pill:"pill-off", label:"—", sub:tr("暂无签到数据"), rank:4};
+  const ci=a.checkin;
+  if(!ci.active) return {pill:"pill-off", label:tr("未启用"), sub:"", rank:3};
+  const sub=(ci.streak_days||0)+"d";
+  return ci.today_checked_in
+    ? {pill:"pill-done", label:tr("已签到"), sub:sub, rank:0, title:tr("已签到")+" · "+(ci.streak_days||0)+tr(" 天连续")}
+    : {pill:"pill-wait", label:tr("未签到"), sub:sub, rank:1, title:tr("未签到")+" · "+(ci.streak_days||0)+tr(" 天连续")};
 }
 
 function acctFiltered(){
@@ -1557,7 +1536,7 @@ function rowHTML(a){
   // would keep saying "Active" while every chat on this account is refused.
   const warn=a.warning;
   const warnTitle=warn?`${warn.code||""}${warn.reason?" · "+warn.reason:""}${warn.since?" · "+warn.since:""}`:"";
-  // Row actions mirror the daily mechanism: Global reports, CN checks in. The
+  // Row actions expose check-in independently; Global also retains report/trial. The
   // per-row Refresh is gone — refreshing is a bulk action (select rows, then
   // Refresh in the selection bar), so the row keeps only what changes the
   // account's state today.
@@ -1575,11 +1554,13 @@ function rowHTML(a){
       : `<button type="button" class="mini-btn" data-action="claim" data-auth-index="${esc(a.auth_index)}">${tr("领取体验包")}</button>`;
     actionHTML=reportBtn+claimBtn;
   }else{
-    const ci=a.checkin||{};
-    actionHTML=ci.today_checked_in
-      ? `<button type="button" class="mini-btn" disabled="disabled">${tr("已签到")}</button>`
-      : `<button type="button" class="mini-btn" data-action="checkin" data-auth-index="${esc(a.auth_index)}">${tr("签到")}</button>`;
+    actionHTML="";
   }
+  const ci=a.checkin||{};
+  const checkinBtn=ci.today_checked_in
+    ? `<button type="button" class="mini-btn" disabled="disabled">${tr("已签到")}</button>`
+    : `<button type="button" class="mini-btn" data-action="checkin" data-auth-index="${esc(a.auth_index)}">${tr("签到")}</button>`;
+  actionHTML=checkinBtn+actionHTML;
   return `<tr class="acct-row ${picked}${isOpen?" open":""}" data-auth="${esc(a.auth_index)}" data-region="${rg}" onclick="toggleRow(event,'${esc(a.auth_index)}')">
     <td class="sel"><input type="checkbox" ${acctView.picked.has(a.auth_index)?"checked":""} onchange="pick('${esc(a.auth_index)}',this.checked)"></td>
     <td><span class="chev${isOpen?" open":""}">&#9654;</span> <span class="nm-wrap"><div class="nm-main" title="${name}">${name}</div><div class="nm-sub" title="${uid}">${uid}</div></span></td>
@@ -1621,7 +1602,7 @@ function detailHTML(a){
   const table=packs.length
     ? `<table class="pack-tbl"><thead><tr><th>${tr("积分包")}</th><th>${tr("类型")}</th><th class="num">${tr("剩余")}</th><th>${tr("已用")}</th><th>${tr("剩余时间")}</th><th>${tr("周期")}</th></tr></thead><tbody>${rows}</tbody></table>`
     : `<div class="detail-empty">${tr("暂无积分包数据")}</div>`;
-  const ci=(a.region||"cn")==="cn"?(a.checkin||null):null;
+  const ci=a.checkin||null;
   const checkin=ci?`<div class="detail-hd" style="margin-top:8px">${tr("签到")}: <b>${ci.daily_credit||0}</b>${tr("/天")}
     <span class="sep">|</span> ${tr("连续")} <b>${ci.streak_days||0}</b> ${tr("天")}
     <span class="sep">|</span> ${tr("今日")} <b>${ci.today_credit||0}</b>
@@ -1727,15 +1708,18 @@ async function refreshPicked(btn){
   renderSummary(lastAccounts);
 }
 async function checkinPicked(btn){
-  const list=pickedAccounts().filter(a=>(a.region||"cn")==="cn");
-  if(!list.length){ toast(tr("没有国内账号"),"warn"); return; }
+  const list=pickedAccounts();
+  if(!list.length){ toast(tr("没有可签到账号"),"warn"); return; }
   busy(btn,true);
   let ok=0, skip=0;
   for(const a of list){
     try{
       const d=await api("/checkin",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({auth_index:a.auth_index})});
       const res=(d.results||[])[0]||d;
-      if(res&&res.skipped) skip++; else if(!d.error&&!res.error) ok++;
+      if(res&&res.success) {
+        if(res.reason==="already") skip++;
+        else if(!res.skipped) ok++;
+      }
     }catch(e){}
   }
   busy(btn,false);
@@ -1769,14 +1753,12 @@ async function refreshConcurrencyBadges(){
 setInterval(refreshConcurrencyBadges,5000);
 // Lazy-load: fetch credits for all cards that lack them, concurrently.
 // Each card fetches independently; failed ones retry once after 2s.
-// A row is complete when it has credits AND its daily piece: the growth-day
-// state for Global, the check-in summary for CN. Fetching only the rows without
-// credits left a warm-cached account showing "no data" for Daily forever, even
-// though the value was one request away.
+// The per-account credits endpoint also returns check-in state for both realms.
+// Use it for rows missing credits or check-in; an existing growth snapshot is
+// independent and does not make the check-in piece available.
 function rowNeedsFetch(a){
   if(a.error||a.disabled) return false;
   if(!a.credits) return true;
-  if((a.region||"cn")==="global") return !a.daily;
   return !a.checkin;
 }
 function lazyLoadCredits(accounts){
@@ -2160,22 +2142,25 @@ async function load(force, btn){
 function checkinResultToast(res, who){
   const name=res.nickname||who||tr("账号");
   if(res.error){toast(name+tr("：签到失败"),"err",res.error);return}
-  if(res.reason==="global"||(/国际版|不支持/.test(String(res.message||"")))){
-    toast(name+tr("：国际账号无需签到"),"warn",res.message||tr("可领取专家体验包"));return;
-  }
   if(res.reason==="already"||(res.skipped&&/already|已签|今日/.test(String(res.message||"")))){
     toast(name+tr("：今日已签到"),"ok",res.message||"");return;
   }
-  if(res.success){toast(name+tr("：签到成功"),"ok","+"+(res.credit??res.daily_credit??"")+tr(" 积分 · 连续签到 ")+(res.streak_days??"?")+tr(" 天"));return}
+  if(res.reason==="inactive"){toast(name+tr("：当前签到活动未开启"),"warn",res.message||"");return}
+  if(res.success){
+    const bits=[];
+    if(res.credit!=null) bits.push("+"+res.credit+tr(" 积分"));
+    if(res.streak_days!=null) bits.push(tr("连续签到 ")+res.streak_days+tr(" 天"));
+    toast(name+tr("：签到成功"),"ok",bits.join(" · "));
+    return;
+  }
   toast(name+"："+(res.message||tr("未知结果")),"warn");
 }
 function isCheckinDoneResult(res){
   if(!res||res.error) return false;
-  if(res.reason==="global") return false;
   if(res.success) return true;
   const msg=String(res.message||"");
   // already checked in today (backend) — treat as done, not failure
-  if(/already|已签|今日/.test(msg) && !/国际版|不支持/.test(msg)) return true;
+  if(res.reason==="already"||/already|已签|今日/.test(msg)) return true;
   return false;
 }
 async function checkin(idx, btn){
@@ -2187,7 +2172,7 @@ async function checkin(idx, btn){
     if(isCheckinDoneResult(res)){
       // Instant UI — do NOT busy(false) which restores "签到" before load finishes
       markCheckinDone(btn);
-      // Optimistic local state so partial re-renders stay correct
+      // Keep a fallback while the reload fetches the fresh status.
       const a=(lastAccounts||[]).find(x=>x.auth_index===idx);
       if(a){
         a.checkin=Object.assign({}, a.checkin||{}, {today_checked_in:true});
@@ -2195,7 +2180,7 @@ async function checkin(idx, btn){
     }else{
       busy(btn,false);
     }
-    // Await reload so card matches server; cache was cleared on backend for this account
+    // Await reload so card matches the backend's updated cache.
     await load(false);
   }catch(e){
     toast(tr("签到请求失败"),"err",e.message);
@@ -2205,7 +2190,7 @@ async function checkin(idx, btn){
 async function checkinAll(btn){
   busy(btn,true);
   try{
-    // Backend prefilters: Global skipped, already-checked skipped; only CN-need-checkin run.
+    // Backend handles both realms; already-checked accounts do not submit again.
     const d=await api("/checkin",{method:"POST",headers:{"Content-Type":"application/json"},body:"{}"});
     const rs=d.results||[];
     const s=d.summary||{};
@@ -2225,20 +2210,21 @@ async function checkinAll(btn){
       toast(tr("批量签到：")+ok+tr(" 个成功 / ")+fail+tr(" 个失败")+(already?" / "+already+tr(" 个已完成"):""),"err",errDetail||detail);
     }else if(ok){
       toast(tr("批量签到：")+ok+tr(" 个成功")+(already?" / "+already+tr(" 个已完成"):""),"ok",detail);
-    }else if(already||skippedGlobal){
-      toast(tr("无需签到"),"ok",detail||tr("国内账号今日已签到 · 已跳过国际账号"));
+    }else if(already){
+      toast(tr("无需签到"),"ok",detail);
     }else if(!rs.length && !eligible){
-      toast(tr("没有需要签到的国内账号"),"warn",detail||tr("国际账号无需签到"));
+      toast(tr("没有需要签到的账号"),"warn",detail);
     }else{
       toast(tr("没有需要签到的账号"),"warn",detail);
     }
-    // Mark CN check-in buttons done immediately when any success/already
+    // Mark the check-in buttons done immediately when any success/already.
     if(ok||already){
       document.querySelectorAll("#grid .card, #rows tr.acct-row").forEach(c=>{
-        if((c.dataset.region||"cn")==="cn"){
-          const b=c.querySelector("button.sec,button.done,button.mini-btn");
-          if(b && !b.disabled && /Check-in|Processing|签到|处理中/.test(b.textContent||"")) markCheckinDone(b);
-        }
+        const idx=c.dataset.auth;
+        const result=rs.find(r=>r&&r.auth_index===idx);
+        if(result&&!isCheckinDoneResult(result)) return;
+        const b=c.querySelector('button[data-action="checkin"]');
+        if(b && !b.disabled && /Check-in|Processing|签到|处理中/.test(b.textContent||"")) markCheckinDone(b);
       });
     }
     await load(false);

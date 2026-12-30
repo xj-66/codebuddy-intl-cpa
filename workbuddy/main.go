@@ -206,6 +206,7 @@ func loginEndpointsForRegion(region string) loginEndpoints {
 
 var (
 	hostAPI        *C.cliproxy_host_api // captured at init, used for async host calls
+	hostCallFn     = hostCall           // test seam; production uses the C bridge
 	loginStates    sync.Map             // state(string) -> *loginCtx
 	httpClientOnce sync.Once
 	sharedClient   *http.Client
@@ -465,10 +466,10 @@ func wbRegistration() registration {
 			GitHubRepository: "https://github.com/zidanefaqih/codebuddy-intl-cpa",
 			Logo:             pluginLogoURL,
 			ConfigFields: []pluginapi.ConfigField{
-				{Name: "checkin_auto", Type: pluginapi.ConfigFieldTypeBoolean, Description: "Enable daily auto check-in at 09:00 and 21:00 local time for CN accounts (default true)."},
+				{Name: "checkin_auto", Type: pluginapi.ConfigFieldTypeBoolean, Description: "Enable daily auto check-in at 09:00 and 21:00 local time for CN and Global accounts (default true). Global check-in is separate from daily_bonus."},
 				{Name: "lifecycle_auto", Type: pluginapi.ConfigFieldTypeBoolean, Description: "Auto disable CN / delete Global when credits exhausted; re-enable CN after check-in restores credits (default true)."},
 				{Name: "token_keepalive", Type: pluginapi.ConfigFieldTypeBoolean, Description: "Enable daily access-token refresh at 22:00 local time to prevent Keycloak offline-session expiry (default true)."},
-				{Name: "daily_bonus", Type: pluginapi.ConfigFieldTypeBoolean, Description: "Enable the Global daily credit reward at 08:00/12:00/16:00/20:00 local time: reports one growth activity event so each Global account earns its 30-credit daily Bonus Pack. Idempotent per account per day (default true)."},
+				{Name: "daily_bonus", Type: pluginapi.ConfigFieldTypeBoolean, Description: "Enable the legacy Global growth activity report at 08:00/12:00/16:00/20:00 local time (default true). Separate from daily check-in; actual legacy rewards are subject to upstream activity availability."},
 				{Name: "usage_report_url", Type: pluginapi.ConfigFieldTypeString, Description: "Optional override of CPAMP usage import URL (default http://cpa-manager-plus:18317/v0/management/usage/import; also env USAGE_REPORT_URL)."},
 				{Name: "usage_report_key", Type: pluginapi.ConfigFieldTypeString, Description: "Optional CPAMP admin key override. Prefer auto-detect from env CPAMP_ADMIN_KEY / USAGE_REPORT_KEY or secret file /run/secrets/cpamp_admin_key."},
 				{Name: "self_url", Type: pluginapi.ConfigFieldTypeString, Description: "Base URL of this CPA host's management API used for the post-save model-registry live reload (default http://127.0.0.1:8317; also env WB_SELF_URL). Set the actual port on non-default deployments."},

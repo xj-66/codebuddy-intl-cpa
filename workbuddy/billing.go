@@ -8,6 +8,7 @@ package main
 import (
 	"bytes"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"net"
 	"net/http"
@@ -175,7 +176,46 @@ func billingCallOnce(sa *storedAuth, path string, body any) (json.RawMessage, er
 		return nil, fmt.Errorf("parse failed: %w (body: %s)", err, snippet)
 	}
 	if env.Code != 0 {
-		return nil, fmt.Errorf("code=%d msg=%s", env.Code, truncateRedacted(env.Msg, 120))
+		return nil, &billingAPIError{code: env.Code, msg: truncateRedacted(env.Msg, 120)}
+	}
+	return env.Data, nil
+}
+
+type billingAPIError struct {
+	code int
+	msg  string
+}
+
+func (e *billingAPIError) Error() string { return fmt.Sprintf("code=%d msg=%s", e.code, e.msg) }
+
+// Global check-in is a distinct client surface from the old growth activity
+// beacon. Keep its request identity scoped to these two POSTs; other billing
+// requests and the chat executor keep their existing realm-aware identities.
+const workbuddyAICheckinUA = "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) WorkBuddyAI/5.12.5 workbuddy-ai/5.12.5 Chrome/138.0.7204.251 Electron/37.10.3 Safari/537.36"
+
+func globalCheckinCallOnce(sa *storedAuth, path string) (json.RawMessage, error) {
+	req, err := http.NewRequest(http.MethodPost, billingBaseFor(sa)+path, bytes.NewReader([]byte("{}")))
+	if err != nil {
+		return nil, err
+	}
+	billingHeaders(req, sa)
+	req.Header.Set("User-Agent", workbuddyAICheckinUA)
+	resp, err := hostHTTPDo(req)
+	if err != nil {
+		return nil, err
+	}
+	if resp.StatusCode >= 500 {
+		return nil, fmt.Errorf("http %d from %s", resp.StatusCode, path)
+	}
+	var env apiEnvelope
+	if err := json.Unmarshal(resp.Body, &env); err != nil {
+		return nil, fmt.Errorf("global checkin response: %w", err)
+	}
+	if resp.StatusCode >= 400 {
+		return nil, fmt.Errorf("http %d from %s (code=%d)", resp.StatusCode, path, env.Code)
+	}
+	if env.Code != 0 {
+		return nil, &billingAPIError{code: env.Code, msg: truncateRedacted(env.Msg, 120)}
 	}
 	return env.Data, nil
 }
@@ -183,14 +223,18 @@ func billingCallOnce(sa *storedAuth, path string, body any) (json.RawMessage, er
 func fetchCheckinStatus(sa *storedAuth) (*checkinSummary, error) {
 	var data json.RawMessage
 	var lastErr error
-	for _, path := range []string{"/v2/billing/meter/checkin-activity-status", "/v2/billing/meter/checkin-status"} {
-		d, err := billingCall(sa, path, nil)
-		if err == nil {
-			data = d
-			lastErr = nil
-			break
+	if isGlobalDomain(sa.Auth.Domain) {
+		data, lastErr = globalCheckinCallOnce(sa, "/v2/billing/meter/checkin-activity-status")
+	} else {
+		for _, path := range []string{"/v2/billing/meter/checkin-activity-status", "/v2/billing/meter/checkin-status"} {
+			d, err := billingCall(sa, path, nil)
+			if err == nil {
+				data = d
+				lastErr = nil
+				break
+			}
+			lastErr = err
 		}
-		lastErr = err
 	}
 	if lastErr != nil {
 		return nil, lastErr
@@ -201,7 +245,6 @@ func fetchCheckinStatus(sa *storedAuth) (*checkinSummary, error) {
 	}
 	sum := &checkinSummary{
 		Active:          jsonBool(m, "active", "Active"),
-		TodayCheckedIn:  jsonBool(m, "today_checked_in", "todayCheckedIn"),
 		StreakDays:      jsonI64(m, "streak_days", "streakDays"),
 		DailyCredit:     jsonI64(m, "daily_credit", "dailyCredit"),
 		TodayCredit:     jsonI64(m, "today_credit", "todayCredit"),
@@ -209,6 +252,13 @@ func fetchCheckinStatus(sa *storedAuth) (*checkinSummary, error) {
 		WeekCheckinDays: jsonI64(m, "week_checkin_days", "weekCheckinDays"),
 		ActivityName:    jsonStr(m, "activity_name", "activityName"),
 		Season:          jsonI64(m, "season", "season"),
+	}
+	if isGlobalDomain(sa.Auth.Domain) {
+		// The desktop response uses todayCheckedIn; accept either spelling and
+		// never let a false default mask a positive check-in from the other.
+		sum.TodayCheckedIn = jsonBool(m, "today_checked_in") || jsonBool(m, "todayCheckedIn")
+	} else {
+		sum.TodayCheckedIn = jsonBool(m, "today_checked_in", "todayCheckedIn")
 	}
 	if dates, ok := m["checkin_dates"].([]any); ok {
 		for _, d := range dates {
@@ -384,6 +434,9 @@ func fetchPaymentType(sa *storedAuth) string {
 }
 
 func performCheckinCall(sa *storedAuth) (map[string]any, error) {
+	if isGlobalDomain(sa.Auth.Domain) {
+		return performGlobalCheckinCall(sa)
+	}
 	// This POST mutates the account's daily state. A transport/5xx failure is
 	// ambiguous, so never replay it automatically; the next scheduled tick can
 	// safely probe and retry after the caller has stopped.
@@ -400,6 +453,25 @@ func performCheckinCall(sa *storedAuth) (map[string]any, error) {
 	// Explicitly set success as bool — upstream may return "true" (string)
 	// which would cause downstream `out["success"] == true` to fail silently
 	// (P1-2 logic bug: type mismatch on success field).
+	m["success"] = true
+	return m, nil
+}
+
+func performGlobalCheckinCall(sa *storedAuth) (map[string]any, error) {
+	// A rejected submission is known not to have granted credits. An unknown
+	// outcome must be resolved by a status probe, not a blind second POST.
+	data, err := globalCheckinCallOnce(sa, "/v2/billing/meter/daily-checkin")
+	if err != nil {
+		var apiErr *billingAPIError
+		if errors.As(err, &apiErr) && (apiErr.code == 1001 || apiErr.code == 10001) {
+			return map[string]any{"success": false, "reason": "already", "message": apiErr.msg}, nil
+		}
+		return map[string]any{"success": false, "message": err.Error()}, nil
+	}
+	var m map[string]any
+	if err := json.Unmarshal(data, &m); err != nil {
+		return nil, fmt.Errorf("global checkin result: %w", err)
+	}
 	m["success"] = true
 	return m, nil
 }

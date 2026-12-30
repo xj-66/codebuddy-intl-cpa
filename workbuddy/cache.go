@@ -12,11 +12,13 @@ import (
 
 // the failed field falls back to the previous value instead of being wiped.
 type accountCacheEntry struct {
-	checkin *checkinSummary
-	credits *creditsSummary
-	daily   *growthDaily // Global only: today's growth-day state (authoritative)
-	plan    string
-	fetched time.Time
+	checkin           *checkinSummary
+	credits           *creditsSummary
+	daily             *growthDaily // Global only: growth activity, NOT check-in
+	checkinFetchAt    time.Time    // separate freshness for the two daily states
+	dailyFetchAt      time.Time
+	plan              string
+	fetched           time.Time
 }
 
 var (
@@ -96,6 +98,8 @@ func cachedAccountDetails(authID string, sa *storedAuth, force bool) (plan strin
 		errMu.Unlock()
 	}
 	var daily *growthDaily
+	now := time.Now()
+	checkinAttempted, dailyAttempted := false, false
 	wg.Add(4)
 	go func() {
 		defer wg.Done()
@@ -111,12 +115,14 @@ func cachedAccountDetails(authID string, sa *storedAuth, force bool) (plan strin
 		// Read-only heatmap probe: tells whether today already counts, which is
 		// what the panel's Daily column must report. Skipped for CN accounts
 		// (their reward is check-in, and the growth host differs).
+		dailyAttempted = true
 		if d := fetchGrowthDaily(sa); d != nil {
 			daily = d
 		}
 	}()
 	go func() {
 		defer wg.Done()
+		checkinAttempted = true
 		if c, err := fetchCheckinStatus(sa); err == nil {
 			ci = c
 		} else {
@@ -132,10 +138,16 @@ func cachedAccountDetails(authID string, sa *storedAuth, force bool) (plan strin
 		}
 	}()
 	wg.Wait()
-	// Stale-while-error: carry over previous values for fields that failed.
+	// Stale-while-error: carry over previous values for fields that failed or
+	// that a concurrent check-in refreshed while this dashboard fetch was in flight.
 	if prev != nil {
-		if ci == nil {
+		if checkinAttempted && (ci == nil || (ci.Active == prev.checkinActive() && prev.checkinFetchAt.After(now))) {
 			ci = prev.checkin
+		}
+		if dailyAttempted && prev.dailyFetchAt.After(now) && (daily == nil || (daily.Err != "" && daily.Score == 0)) {
+			if prev.daily != nil && prev.daily.Err == "" {
+				daily = prev.daily
+			}
 		}
 		if cr == nil {
 			cr = prev.credits
@@ -143,23 +155,32 @@ func cachedAccountDetails(authID string, sa *storedAuth, force bool) (plan strin
 		if plan == "" {
 			plan = prev.plan
 		}
-		if daily == nil || (daily.Err != "" && daily.Score == 0) {
-			// Keep the last good read rather than showing a read error as
-			// "not lit".
-			if prev.daily != nil && prev.daily.Err == "" {
-				daily = prev.daily
-			}
-		}
 	}
-	now := time.Now()
 	if cr != nil {
 		// Stamp snapshot time for panel/API consumers (A-09 observability).
 		cr.FetchedAt = now.UTC().Format(time.RFC3339)
 	}
-	accountCache.Store(authID, &accountCacheEntry{checkin: ci, credits: cr, daily: daily, plan: plan, fetched: now})
+	entry := &accountCacheEntry{checkin: ci, credits: cr, daily: daily, plan: plan, fetched: now}
+	if checkinAttempted && ci != nil {
+		entry.checkinFetchAt = now
+		if prev != nil && ci == prev.checkin {
+			entry.checkinFetchAt = prev.checkinFetchAt
+		}
+	}
+	if dailyAttempted && daily != nil {
+		entry.dailyFetchAt = now
+		if prev != nil && daily == prev.daily {
+			entry.dailyFetchAt = prev.dailyFetchAt
+		}
+	}
+	accountCache.Store(authID, entry)
 	// Soft cap: if map is huge, drop oldest-looking entries beyond bound.
 	pruneAccountCacheSoftCap(accountCacheSoftCap)
 	return plan, ci, cr, errList
+}
+
+func (e *accountCacheEntry) checkinActive() bool {
+	return e != nil && e.checkin != nil && e.checkin.Active
 }
 
 // accountCacheSoftCap limits concurrent cache entries (auth churn / index thrash).

@@ -20,6 +20,9 @@ const creditOfSrc = slice('function creditOf(', 'function renderSummary(');
 const acctFilterSrc = slice('function accountsForFilter(', 'function creditOf(');
 const tableSrc = slice('const acctView = {', 'function renderAccounts()');
 const lazySrc = slice('function rowNeedsFetch(', 'function lazyLoadCredits(');
+const pickedSrc = slice('function pickedAccounts(', 'async function refreshPicked(');
+const checkinActionsSrc = slice('async function checkinPicked(', 'let currentFilter');
+const checkinResultsSrc = slice('function checkinResultToast(', 'async function checkin(');
 
 const ctx = {
   tr: s => s,
@@ -30,7 +33,7 @@ const ctx = {
   CSS: {escape: s => s},
 };
 vm.createContext(ctx);
-vm.runInContext(escSrc + planLabelSrc + acctFilterSrc + creditOfSrc + tableSrc + lazySrc, ctx);
+vm.runInContext(escSrc + planLabelSrc + acctFilterSrc + creditOfSrc + tableSrc + lazySrc + pickedSrc + checkinActionsSrc + checkinResultsSrc, ctx);
 
 // `const` declarations inside a VM script are script-scoped, not properties of
 // the context object, so pull the state object out explicitly.
@@ -65,32 +68,32 @@ test('fmtLeft renders days/hours/minutes, warns under 2 days, expires in the pas
 });
 
 // ---- daily report vs check-in ---------------------------------------------------
-test('dailyOf: CN uses check-in, Global uses the growth report, unknown stays unknown', () => {
+test('dailyOf: both realms use check-in, unknown stays unknown', () => {
   const {dailyOf} = ctx;
   // CN
   assert.equal(dailyOf({region: 'cn', checkin: {active: true, today_checked_in: true, streak_days: 13}}).label, '已签到');
   assert.equal(dailyOf({region: 'cn', checkin: {active: true, today_checked_in: false, streak_days: 3}}).label, '未签到');
   assert.equal(dailyOf({region: 'cn', checkin: {active: false}}).label, '未启用');
-  // Global — lit/score come from the heatmap, status from our own attempt.
-  assert.equal(dailyOf({region: 'global', daily: {lit: true, score: 2}}).label, '已点亮');
-  assert.match(dailyOf({region: 'global', daily: {lit: true, score: 2, lit_days: ['a', 'b', 'c']}}).sub, /2/);
-  assert.equal(dailyOf({region: 'global', daily: {lit: false, status: 'not-lit', last_lit: '2026-10-13'}}).label, '未点亮');
-  assert.match(dailyOf({region: 'global', daily: {lit: false, last_lit: '2026-10-13'}}).sub, /2026-10-13/);
-  assert.equal(dailyOf({region: 'global', daily: {lit: false, status: 'failed', detail: 'heatmap: timeout'}}).label, '报告失败');
-  // A failed attempt that still ended up lit must not read as a failure.
-  assert.equal(dailyOf({region: 'global', daily: {lit: true, score: 2, status: 'failed'}}).label, '已点亮');
-  // No run recorded yet must NOT be reported as "not reported".
+  assert.equal(dailyOf({region: 'global', checkin: {active: true, today_checked_in: false, streak_days: 3}}).label, '未签到');
+  assert.equal(dailyOf({region: 'global', checkin: {active: true, today_checked_in: true, streak_days: 13}}).label, '已签到');
+  assert.equal(dailyOf({region: 'global', checkin: {active: false}}).label, '未启用');
+  // An active growth day and a failed legacy report never substitute for check-in.
+  const legacyOnly = dailyOf({region: 'global', daily: {lit: true, score: 2, status: 'failed'}});
+  assert.equal(legacyOnly.label, '—');
+  assert.equal(legacyOnly.sub, '暂无签到数据');
+  assert.equal(dailyOf({region: 'global', checkin: {active: true, today_checked_in: false}, daily: {lit: true, score: 2}}).label, '未签到');
+  // No probe recorded yet is distinct from an unchecked account.
   const unknown = dailyOf({region: 'global'});
   assert.equal(unknown.label, '—');
-  assert.equal(unknown.sub, '暂无报告记录');
+  assert.equal(unknown.sub, '暂无签到数据');
 });
 
-test('dailyOf ranks put reported first and unknown last (sort order)', () => {
+test('dailyOf ranks put checked in first and unknown last (sort order)', () => {
   const {dailyOf} = ctx;
   const ranks = [
-    dailyOf({region: 'global', daily: {lit: true, score: 2}}).rank,
-    dailyOf({region: 'global', daily: {lit: false, status: 'reported'}}).rank,
-    dailyOf({region: 'global', daily: {status: 'failed'}}).rank,
+    dailyOf({region: 'global', checkin: {active: true, today_checked_in: true, streak_days: 13}}).rank,
+    dailyOf({region: 'global', checkin: {active: true, today_checked_in: false, streak_days: 13}}).rank,
+    dailyOf({region: 'global', checkin: {active: false}}).rank,
     dailyOf({region: 'global'}).rank,
   ];
   assert.deepEqual(ranks, [0, 1, 3, 4]);
@@ -110,7 +113,8 @@ test('rowHTML uses the gate key for the concurrency badge and shows all columns'
   assert.match(out, /data-region="global"/);
   assert.match(out, /345/);            // credits remain
   assert.match(out, /770/);            // credits size
-  assert.match(out, /已点亮/);          // daily pill (lit)
+  assert.match(out, /disabled="disabled" title="今日已点亮，奖励今晚到账"/); // report is already done
+  assert.match(out, /data-action="checkin"/);
   assert.match(out, /acct-row/);
   assert.match(out, /class="chev/);
 });
@@ -127,11 +131,11 @@ test('rowHTML escapes account data and survives missing fields', () => {
 test('acctFiltered searches name/uid/region/plan and sorts by the selected key', () => {
   ctx.lastAccounts = [
     {auth_index: 'a', nickname: 'Intl-gary', uid: 'uid-aaa', region: 'global', plan: 'trial',
-     credits: {total_remain: 0, total_used: 740, total_size: 740}, daily: {lit: false, status: 'reported'}},
+     credits: {total_remain: 0, total_used: 740, total_size: 740}, checkin: {active: true, today_checked_in: false, streak_days: 3}},
     {auth_index: 'b', nickname: 'CN-64426370', uid: 'uid-bbb', region: 'cn', plan: 'free',
      credits: {total_remain: 1970, total_used: 3630, total_size: 5600}, checkin: {active: true, today_checked_in: true}},
     {auth_index: 'c', nickname: 'Intl-laura', uid: 'uid-ccc', region: 'global', plan: 'trial',
-     credits: {total_remain: 599, total_used: 141, total_size: 740}, daily: {lit: true, score: 2}},
+     credits: {total_remain: 599, total_used: 141, total_size: 740}, checkin: {active: true, today_checked_in: true, streak_days: 14}},
   ];
   const {acctFiltered} = ctx;
 
@@ -142,7 +146,7 @@ test('acctFiltered searches name/uid/region/plan and sorts by the selected key',
   acctView.sort = {k: 'name', dir: 1};
   assert.deepEqual(acctFiltered().map(a => a.auth_index), ['b', 'a', 'c']); // CN-, Intl-gary, Intl-laura
 
-  acctView.sort = {k: 'report', dir: 1};   // reported(0) < not reported(1)
+  acctView.sort = {k: 'report', dir: 1};   // checked in(0) < unchecked(1)
   assert.deepEqual(acctFiltered().map(a => a.auth_index), ['b', 'c', 'a']);
 
   acctView.q = 'laura';
@@ -199,29 +203,32 @@ test('detailHTML says so explicitly when there is no package data', () => {
 // The row keeps only what changes today's state: Report for Global, check-in for
 // CN. Per-row Refresh is gone (refreshing is a bulk action on selected rows), and
 // a lit day shows a disabled "Lit" button instead of a pointless Report.
-test('Global rows show Report while unlit and a disabled Lit button once lit', () => {
+test('Global rows independently offer check-in and growth report', () => {
   const {rowHTML} = ctx;
   const base = {auth_index: 'a1', nickname: 'G', uid: 'u', region: 'global', plan: 'trial'};
 
-  const unlit = rowHTML({...base, daily: {lit: false, status: 'not-lit', last_lit: '2026-10-13'}});
-  assert.match(unlit, /data-action="report"/);
-  assert.match(unlit, /未点亮/);
+  const unchecked = rowHTML({...base, checkin: {active: true, today_checked_in: false, streak_days: 3}, daily: {lit: true, score: 2}});
+  assert.match(unchecked, /data-action="checkin"/);
+  assert.doesNotMatch(unchecked, /data-action="report"/); // lit report is already done
+  assert.match(unchecked, /已点亮/);
+  assert.match(unchecked, /未签到/);
+  assert.match(unchecked, /data-action="claim"/);
 
   const lit = rowHTML({...base, daily: {lit: true, score: 2}});
   assert.doesNotMatch(lit, /data-action="report"/);   // nothing to do
-  assert.match(lit, /已点亮/);                          // disabled state instead
+  assert.match(lit, /已点亮/);                          // legacy reward stays separate
   assert.match(lit, /disabled/);
+  assert.match(lit, /data-action="checkin"/);
 
   // A failed attempt that is still unlit keeps the button (retry is meaningful).
-  const failed = rowHTML({...base, daily: {lit: false, status: 'failed', detail: 'heatmap: timeout'}});
-  assert.match(failed, /data-action="report"/);
-  assert.match(failed, /报告失败/);
+  const checked = rowHTML({...base, checkin: {active: true, today_checked_in: true}, daily: {lit: false, status: 'failed'}});
+  assert.match(checked, /data-action="report"/);
+  assert.doesNotMatch(checked, /data-action="checkin"/);
+  assert.match(checked, /已签到/);
 
-  // Unknown state: report is still offered (it is idempotent and reads the
-  // heatmap first), so an operator can act without refreshing first.
   const unknown = rowHTML({...base});
   assert.match(unknown, /data-action="report"/);
-  assert.match(unknown, /暂无报告记录/);
+  assert.match(unknown, /暂无签到数据/);
 
   // CN never gets the report button; its reward is check-in.
   const cn = rowHTML({auth_index: 'c1', nickname: 'C', uid: 'u', region: 'cn',
@@ -238,16 +245,6 @@ test('rows no longer carry a per-row refresh action', () => {
     checkin: {active: true, today_checked_in: false}});
   assert.doesNotMatch(global, /data-action="refresh"/);
   assert.doesNotMatch(cn, /data-action="refresh"/);
-});
-
-test('a failed report shows the reason, not a bare "not reported"', () => {
-  const {dailyOf} = ctx;
-  const st = dailyOf({region: 'global', daily: {lit: false, status: 'failed', detail: 'heatmap: timeout'}});
-  assert.equal(st.label, '报告失败');
-  assert.equal(st.sub, 'heatmap: timeout');
-  assert.equal(st.pill, 'pill-err');
-  // rank 3 keeps failures sorted after pending and before unknown
-  assert.equal(st.rank, 3);
 });
 
 // ---- table layout contract ------------------------------------------------------
@@ -277,15 +274,49 @@ test('rowNeedsFetch asks for the daily piece, not only credits', () => {
   // CN complete.
   assert.equal(rowNeedsFetch({region: 'cn', credits: {total_remain: 1}, checkin: {active: true}}), false);
 
-  // Global with credits but no growth-day state.
-  assert.equal(rowNeedsFetch({region: 'global', credits: {total_remain: 1}, daily: undefined}), true);
-  assert.equal(rowNeedsFetch({region: 'global', credits: {total_remain: 1}, daily: {lit: true}}), false);
+  // Global check-in comes from the single-account credit load, and a legacy
+  // growth snapshot cannot satisfy that check-in requirement.
+  assert.equal(rowNeedsFetch({region: 'global', credits: {total_remain: 1}, checkin: undefined}), true);
+  assert.equal(rowNeedsFetch({region: 'global', credits: {total_remain: 1}, daily: {lit: true}, checkin: undefined}), true);
+  assert.equal(rowNeedsFetch({region: 'global', credits: {total_remain: 1}, daily: {lit: true}, checkin: {active: true}}), false);
 
-  // No credits at all: still needs a fetch regardless of region.
-  assert.equal(rowNeedsFetch({region: 'global', daily: {lit: true}}), true);
+  // Missing credits alone still triggers a fetch (the check-in piece is already present here).
+  assert.equal(rowNeedsFetch({region: 'global', checkin: {active: true}}), true);
   assert.equal(rowNeedsFetch({region: 'cn', checkin: {active: true}}), true);
 
   // Never re-fetch rows that errored or are disabled.
   assert.equal(rowNeedsFetch({region: 'global', error: 'boom'}), false);
   assert.equal(rowNeedsFetch({region: 'cn', disabled: true}), false);
+});
+
+test('selected check-in sends Global accounts and does not count failures as success', async () => {
+  const calls = [], toasts = [];
+  acctView.picked = new Set(['cn-fail', 'global-ok', 'global-already']);
+  ctx.lastAccounts = [
+    {auth_index: 'cn-fail', region: 'cn'},
+    {auth_index: 'global-ok', region: 'global'},
+    {auth_index: 'global-already', region: 'global'},
+  ];
+  ctx.busy = () => {};
+  ctx.toast = (...args) => toasts.push(args);
+  ctx.load = async () => {};
+  ctx.api = async (path, options) => {
+    calls.push([path, JSON.parse(options.body)]);
+    const id = JSON.parse(options.body).auth_index;
+    if (id === 'global-ok') return {results: [{success: true, credit: 100}]};
+    if (id === 'global-already') return {results: [{success: true, skipped: true, reason: 'already'}]};
+    return {results: [{success: false, message: 'account limited'}]};
+  };
+  await ctx.checkinPicked({});
+  assert.deepEqual(calls, ['cn-fail', 'global-ok', 'global-already'].map(id => ['/checkin', {auth_index: id}]));
+  assert.match(toasts.at(-1)[2], /^1 成功 · 1 已签到$/);
+  acctView.picked = new Set();
+});
+
+test('check-in results treat explicit Global inactive state as not checked', () => {
+  const {isCheckinDoneResult} = ctx;
+  assert.equal(isCheckinDoneResult({success: false, skipped: true, reason: 'inactive', message: '当前签到活动未开启'}), false);
+  assert.equal(isCheckinDoneResult({success: false, skipped: true, reason: 'already'}), true);
+  assert.equal(isCheckinDoneResult({success: true, credit: 100}), true);
+  assert.equal(isCheckinDoneResult({success: false, error: 'timeout'}), false);
 });
