@@ -44,6 +44,10 @@ type wbAccount struct {
 	// (code 11140): billing and OAuth still work, chat does not. The panel
 	// shows it instead of leaving the account looking Active.
 	Warning *accountWarning `json:"warning,omitempty"`
+	FreeQuota     *freeQuotaStatus `json:"free_quota,omitempty"`
+	FreeEligible  bool             `json:"free_eligible,omitempty"`
+	Domain        string           `json:"-"` // only used to derive the persisted account key
+	PaidFallbackActive bool        `json:"paid_fallback_active,omitempty"`
 }
 
 // credits/checkin/plan fields are left empty — the panel renders skeletons
@@ -164,6 +168,8 @@ func buildDashboardEx(force, fetchCredits bool) map[string]any {
 	out := make([]wbAccount, len(files))
 	inFlight := accountInFlightSnapshot()
 	dailyByAuth := dailyStatusByAuth()
+	quotaState, quotaErr := loadState()
+	quotaNow := time.Now()
 	// Accounts are independent — fetch their dashboards concurrently. With 4
 	// accounts this cuts cold-load latency from ~4×(3 serial upstream calls)
 	// to roughly one slowest account.
@@ -197,6 +203,12 @@ func buildDashboardEx(force, fetchCredits bool) map[string]any {
 			acct.Nickname = sa.Account.Nickname
 			acct.UID = sa.Account.UID
 			acct.Region = accountRegion(sa)
+			acct.Domain = sa.Auth.Domain
+			acct.FreeEligible = accountRegion(sa) == realmGlobal
+			if quotaErr == nil {
+				acct.FreeQuota = freeQuotaFor(acct, quotaState, quotaNow)
+				acct.PaidFallbackActive = quotaState.FreePaidUse != nil && quotaState.FreePaidUse.Account == acct.FreeQuota.AccountKey && quotaNow.Sub(quotaState.FreePaidUse.At) < time.Minute
+			}
 			if w, ok := accountWarningFor(f.AuthIndex, f.ID, sa.Account.UID); ok {
 				w := w
 				acct.Warning = &w
@@ -315,7 +327,9 @@ func buildDashboardEx(force, fetchCredits bool) map[string]any {
 		"schedule":       []string{"09:00", "21:00"},
 		"server_time":    time.Now().Format("2006-01-02 15:04:05"),
 		"summary":        sum,
+		"free_paid_auto": freePaidAuto.Load(),
 	}
+	resp["global_quota_status"] = globalQuotaStatus(out, freePaidAuto.Load(), quotaNow)
 	if len(life) > 0 {
 		resp["lifecycle"] = life
 	}

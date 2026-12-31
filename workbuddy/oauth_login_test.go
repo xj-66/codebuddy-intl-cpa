@@ -342,8 +342,8 @@ func TestConfigureOAuthRegion(t *testing.T) {
 	configureYAML := func(t *testing.T, yaml string) {
 		t.Helper()
 		raw, err := json.Marshal(struct {
-			ConfigYAML []byte `json:"config_yaml"`
-		}{ConfigYAML: []byte("usage_report_url: http://127.0.0.1:9/usage\nusage_report_key: test\n" + yaml)})
+			ConfigYAML string `json:"config_yaml"`
+		}{ConfigYAML: "usage_report_url: http://127.0.0.1:9/usage\nusage_report_key: test\n" + yaml})
 		if err != nil {
 			t.Fatalf("marshal configure request: %v", err)
 		}

@@ -91,6 +91,10 @@ func handleModelsTest(req pluginapi.ManagementRequest) map[string]any {
 	if model == "" {
 		return map[string]any{"error": "model is required"}
 	}
+	if err := checkModelExclusion(model, nil); err != nil {
+		status, _ := upstreamStatusOf(err)
+		return map[string]any{"ok": false, "status": status, "http_status": status, "error": err.Error()}
+	}
 	authID := strings.TrimSpace(body.Auth)
 	if authID == "" {
 		authID = strings.TrimSpace(body.Account)
@@ -455,6 +459,10 @@ func mmTriggerHostReload(hdr http.Header) mmReloadResult {
 // (realm layer). Strips any known
 // prefix before the lookup because the disabled list stores bare catalog ids.
 func mmFilterDisabled(models []pluginapi.ModelInfo, realm string) []pluginapi.ModelInfo {
+	if _, err := loadState(); err != nil {
+		return nil
+	}
+	models = filterModelExclusions(models, pluginapi.HostConfigSummary{})
 	st := effectiveSettings(realm)
 	if len(st.Disabled) == 0 {
 		return models
@@ -548,7 +556,7 @@ func mmEmissionModels(base []pluginapi.ModelInfo, realm, authID string) []plugin
 		}
 		add(pluginapi.ModelInfo{ID: strings.TrimSpace(c.ID), Name: name, OwnedBy: providerName, SupportedGenerationMethods: []string{"chat"}})
 	}
-	return out
+	return mmEmissionExclusions(out)
 }
 
 // mmKnownPrefixes lists every prefix the plugin can emit for a realm: its

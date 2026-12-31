@@ -536,7 +536,7 @@ func handleModelStatic(raw []byte) ([]byte, error) {
 	cacheModelAliases(req.Host)
 	models := mmFilterDisabled(wbModels(), realmGlobal)
 	models = append(models, applyDynamicPrefix(mmFilterDisabled(wbCNModels(), realmCN), realmCN)...)
-	models = filterExcludedModels(models, req.Host)
+	models = filterModelExclusions(models, req.Host)
 	return okEnvelope(pluginapi.ModelResponse{Provider: providerName, Models: models})
 }
 
@@ -567,6 +567,6 @@ func handleModelForAuth(raw []byte) ([]byte, error) {
 	models = mmEmissionModels(models, realm, authID)
 	models = mmFilterDisabled(models, realm)
 	models = applyDynamicPrefix(models, realm)
-	models = filterExcludedModels(models, req.Host)
+	models = filterModelExclusions(models, req.Host)
 	return okEnvelope(pluginapi.ModelResponse{Provider: providerName, Models: models})
 }

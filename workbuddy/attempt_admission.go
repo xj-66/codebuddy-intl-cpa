@@ -65,6 +65,9 @@ func candidateCooldownStateLocked(c *failoverCandidate, now time.Time) authCoold
 		}
 		for _, key := range keys {
 			cd, ok := cooldowns[key]
+			if c.FreeModel != "" && !c.PaidFallback && cd.Reason == "credits_exhausted" {
+				continue
+			}
 			if !ok {
 				continue
 			}
@@ -121,6 +124,12 @@ func admitCandidateAttempt(ctx context.Context, c *failoverCandidate) (func(), e
 	}
 	if err := ctx.Err(); err != nil {
 		return nil, err
+	}
+	if err := checkModelExclusion(c.RateModel, nil); err != nil {
+		return nil, err
+	}
+	if !billingCandidateReady(ctx, c) {
+		return nil, nil
 	}
 	cd := candidateCooldownState(c)
 	if !cd.NextRetryAt.IsZero() && (!c.RecoveryProbe || cd.Reason != "429" || !candidateProbeReady(c)) {
@@ -182,8 +191,16 @@ func admitCandidateAttempt(ctx context.Context, c *failoverCandidate) (func(), e
 		}
 		cooldownMu.Unlock()
 		fmt.Fprintf(os.Stderr, "[workbuddy] failover: probing rate-limited auth=%q model=%q\n", redactSecrets(c.AuthID), redactSecrets(c.RateModel))
+		if !billingCandidateReady(ctx, c) {
+			release()
+			return nil, nil
+		}
 		return release, nil
 	}
 	cooldownMu.Unlock()
+	if !billingCandidateReady(ctx, c) {
+		release()
+		return nil, nil
+	}
 	return release, nil
 }

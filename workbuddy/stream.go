@@ -94,14 +94,16 @@ func pumpWithFailover(ctx context.Context, cancel context.CancelFunc, req execut
 	if sa, err := parseStored(req.StorageJSON); err == nil {
 		realm = accountRegion(sa)
 	}
+	executedModel := upstreamModel
 	fin := runStreamFailoverForSession(cands, requestSessionKey(req.ExecutorRequest, body, realm), func(cand *failoverCandidate) (bool, int, error) {
-		httpReq, err := http.NewRequestWithContext(ctx, http.MethodPost, endpointChatFor(cand.Auth), bytes.NewReader(body))
+		executedModel = executedCandidateModel(cand, upstreamModel)
+		httpReq, err := http.NewRequestWithContext(ctx, http.MethodPost, endpointChatFor(cand.Auth), bytes.NewReader(billingAttemptBody(body, cand)))
 		if err != nil {
 			return false, 0, err
 		}
 		backendHeaders(httpReq, cand.Auth)
 		trace.beginAttempt(httpReq, cand.AuthID)
-		return pumpAttempt(httpReq, streamID, sseFramed, req.Model, upstreamModel, cand.AuthID, candUID(cand, authUID), started, collector, trace)
+		return pumpAttempt(httpReq, streamID, sseFramed, req.Model, executedModel, cand.AuthID, candUID(cand, authUID), started, collector, trace)
 	}, ctx)
 
 	switch fin.Outcome {
@@ -109,15 +111,15 @@ func pumpWithFailover(ctx context.Context, cancel context.CancelFunc, req execut
 		answered := findCandidate(cands, fin.AuthID)
 		usageAuthID := fin.AuthID
 		usageUID := candUID(answered, authUID)
-		publishUsage(req.Model, upstreamModel, usageAuthID, started, collector.detail(), false, 0, "")
-		recordUsageMap(req.Model, upstreamModel, usageAuthID, usageUID, started, collector.lastMap(), false, trace)
+		publishUsage(req.Model, executedModel, usageAuthID, started, collector.detail(), false, 0, "")
+		recordUsageMap(req.Model, executedModel, usageAuthID, usageUID, started, collector.lastMap(), false, trace)
 		onFailoverSuccess(req.AuthID, fin.AuthID, candRecordID(answered, fin.AuthID), authUID)
 	case outcomeRateLimited, outcomeAccountExhausted:
 		// Every eligible account was rejected before a chunk. Do not invoke
 		// destructive lifecycle; the retry loop already quarantined accounts.
 		usageAuthID, usageUID := failureIdentity(cands, fin, req.AuthID, authUID)
-		publishUsage(req.Model, upstreamModel, usageAuthID, started, usage.Detail{}, true, fin.Status, fin.Body)
-		recordUsageMap(req.Model, upstreamModel, usageAuthID, usageUID, started, collector.lastMap(), true, trace)
+		publishUsage(req.Model, executedModel, usageAuthID, started, usage.Detail{}, true, fin.Status, fin.Body)
+		recordUsageMap(req.Model, executedModel, usageAuthID, usageUID, started, collector.lastMap(), true, trace)
 		streamEmitError(streamID, fmt.Sprintf("upstream %d: %s", fin.Status, truncateRedacted(fin.Body, 200)))
 	default: // outcomeStop
 		if fin.Emitted {
@@ -128,8 +130,8 @@ func pumpWithFailover(ctx context.Context, cancel context.CancelFunc, req execut
 			answered := findCandidate(cands, fin.AuthID)
 			usageAuthID := firstNonEmpty(fin.AuthID, req.AuthID)
 			usageUID := candUID(answered, authUID)
-			publishUsage(req.Model, upstreamModel, usageAuthID, started, collector.detail(), true, fin.Status, fin.Body)
-			recordUsageMap(req.Model, upstreamModel, usageAuthID, usageUID, started, collector.lastMap(), true, trace)
+			publishUsage(req.Model, executedModel, usageAuthID, started, collector.detail(), true, fin.Status, fin.Body)
+			recordUsageMap(req.Model, executedModel, usageAuthID, usageUID, started, collector.lastMap(), true, trace)
 			if fin.Status > 0 {
 				streamEmitError(streamID, fmt.Sprintf("upstream %d: %s", fin.Status, truncateRedacted(fin.Body, 200)))
 			} else if isUpstreamFinishError(fin.Err) {
@@ -143,8 +145,8 @@ func pumpWithFailover(ctx context.Context, cancel context.CancelFunc, req execut
 			return
 		}
 		usageAuthID, usageUID := failureIdentity(cands, fin, req.AuthID, authUID)
-		publishUsage(req.Model, upstreamModel, usageAuthID, started, usage.Detail{}, true, fin.Status, fin.Body)
-		recordUsageMap(req.Model, upstreamModel, usageAuthID, usageUID, started, collector.lastMap(), true, trace)
+		publishUsage(req.Model, executedModel, usageAuthID, started, usage.Detail{}, true, fin.Status, fin.Body)
+		recordUsageMap(req.Model, executedModel, usageAuthID, usageUID, started, collector.lastMap(), true, trace)
 		if fin.Status > 0 && !isRateLimitResponse(fin.Status, fin.Body) && !isAccountExhaustedResponse(fin.Status, fin.Body) {
 			go reconcileByUID(usageUID, fin.Status, fin.Body)
 		}

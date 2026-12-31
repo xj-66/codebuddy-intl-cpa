@@ -125,6 +125,10 @@ button.sec{background:var(--btn-sec);color:var(--fg)}button.sec:hover{background
 .mini i.err{background:var(--err)}
 .daily{white-space:nowrap}
 .daily .dsub{color:var(--mut);font-size:10.5px;margin-top:2px;max-width:190px;overflow:hidden;text-overflow:ellipsis}
+.quota-box{margin:10px 0;padding:9px 11px;border:1px solid var(--border);border-radius:8px;font-size:12px;line-height:1.7}
+.quota-box b{font-weight:600}
+.quota-box small{color:var(--mut)}
+.quota-summary{width:100%;margin:8px 0;font-size:12px;color:var(--warn)}
 .pill-done,.pill-wait,.pill-off,.pill-err{border-radius:99px;padding:2px 8px;font-size:10.5px;font-weight:600;white-space:nowrap}
 .pill-done{background:var(--ok-soft);color:var(--ok);border:1px solid var(--ok-border)}
 .pill-wait{background:var(--warn-soft);color:var(--warn);border:1px solid var(--warn-border)}
@@ -472,6 +476,7 @@ button .spin{border-color:var(--on-acc);border-top-color:transparent}
     <button class="sec" onclick="reportAll(this)" title="为今天还没点亮的国际账号立即发送 report；已点亮会跳过" data-i18n-title="为今天还没点亮的国际账号立即发送 report；已点亮会跳过"><span data-i18n="全部报告">全部报告</span></button>
     <label class="toggle" title="国内与国际账号，每日 09:00 / 21:00 自动签到；与每日活跃奖励独立" data-i18n-title="国内与国际账号，每日 09:00 / 21:00 自动签到；与每日活跃奖励独立"><input type="checkbox" id="autoToggle" onchange="toggleAuto(this.checked)"> <span data-i18n="自动签到">自动签到</span></label>
     <label class="toggle" title="国际账号每日运行 4 次（08:00/12:00/16:00/20:00），点亮活跃日后次日可获得 30 积分奖励包" data-i18n-title="国际账号每日运行 4 次（08:00/12:00/16:00/20:00），点亮活跃日后次日可获得 30 积分奖励包"><input type="checkbox" id="bonusToggle" onchange="toggleBonus(this.checked)"> <span data-i18n="每日奖励（国际）">每日奖励（国际）</span></label>
+    <label class="toggle" title="仅国际 DeepSeek：免费额度确认耗尽并到期后，经上游允许才使用付费模型；默认关闭" data-i18n-title="仅国际 DeepSeek：免费额度确认耗尽并到期后，经上游允许才使用付费模型；默认关闭"><input type="checkbox" id="freePaidToggle" disabled onchange="toggleFreePaid(this.checked,this)"> <span data-i18n="免费优先，可回退付费">免费优先，可回退付费</span></label>
     <label class="language-control" title="OAuth 登录由哪个区域签发：国际 = codebuddy.ai（国际账号，登录页停留在 .ai）；国内 = copilot.tencent.com（会跳转到 .cn）" data-i18n-title="OAuth 登录由哪个区域签发：国际 = codebuddy.ai（国际账号，登录页停留在 .ai）；国内 = copilot.tencent.com（会跳转到 .cn）"><span data-i18n="登录区域">登录区域</span><select id="regionSel" onchange="setRegion(this.value)"><option value="intl" data-i18n="国际（codebuddy.ai）">国际（codebuddy.ai）</option><option value="cn" data-i18n="国内（copilot.tencent.com）">国内（copilot.tencent.com）</option></select></label>
     <span class="toggle" id="svtime"></span>
     <span style="flex:1"></span>
@@ -479,6 +484,7 @@ button .spin{border-color:var(--on-acc);border-top-color:transparent}
     <button type="button" class="sec newbtn" id="btnCN" onclick="mmOpen('cn')"><span data-i18n="⚙ 国内模型">⚙ 国内模型</span><span class="pill">NEW</span></button>
   </div>
   <div class="viewbar">
+    <div id="globalQuota" class="quota-summary" hidden></div>
     <div class="search">
       <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5"><circle cx="11" cy="11" r="7"/><path d="M20 20l-3.5-3.5"/></svg>
       <input id="acctSearch" placeholder="搜索账号 / 地址" data-i18n-placeholder="搜索账号 / 地址" oninput="acctView.q=this.value;acctView.page=1;renderAccounts()">
@@ -860,6 +866,27 @@ const PANEL_EN = {
   "<tr><td colspan=\"8\"><div class=\"usage-loading\">无法加载用量：": "<tr><td colspan=\"8\"><div class=\"usage-loading\">Usage unavailable: ",
   "<option value=\"\">全部账号</option>": "<option value=\"\">All accounts</option>",
   "免费版": "Free",
+  "免费优先，可回退付费": "Free first, optional paid fallback",
+  "仅国际 DeepSeek：免费额度确认耗尽并到期后，经上游允许才使用付费模型；默认关闭": "Global DeepSeek only: after a confirmed free-quota refusal expires and with vendor permission, use the paid model. Off by default.",
+  "免费额度耗尽": "Free quota exhausted",
+  "等待请求验证": "Waiting for a request to verify",
+  "上次请求成功": "Last request succeeded",
+  "状态未知": "Status unknown",
+  "免费额度耗尽 · 预计重置 ": "Free quota exhausted · estimated reset ",
+  "付费模型额度耗尽 · 预计重置 ": "Paid model quota exhausted · estimated reset ",
+  "付费模型：等待请求验证": "Paid model: waiting for a request to verify",
+  "付费模型：状态未知": "Paid model: status unknown",
+  "DeepSeek 免费额度": "DeepSeek free quota",
+  "最近一次实际选用了付费回退": "The latest request actually selected paid fallback",
+  "付费模型": "Paid model",
+  "仅依据已记录的上游重置时间；到期后需由真实请求验证，不保证恢复。": "Based only on recorded upstream reset times. Expiry requires a real request to verify and does not guarantee restored quota.",
+  "全部免费账号受限，已启用付费回退": "All free accounts limited; paid fallback enabled",
+  "全部免费账号受限，付费回退未开启": "All free accounts limited; paid fallback disabled",
+  "部分免费账号额度状态未知": "Some free-account quota states are unknown",
+  "付费回退": "Paid fallback ",
+  "已开启": "enabled",
+  "已关闭": "disabled",
+  "宿主未确认保存": "Host did not confirm the save",
   "专业版": "Pro",
   "专家版": "Expert",
   "体验版": "Trial",
@@ -1301,6 +1328,34 @@ function markTrialDone(btn){
   btn.dataset.orig=tr("已领取");
 }
 function fmtRemain(c){if(!c)return "-";const t=(c.total_remain||0)+(c.total_used||0);return c.total_remain+tr(" 剩余 / 共 ")+t+tr(" 积分")}
+function quotaClock(iso,now){
+  const at=Date.parse(iso||"");
+  if(!isFinite(at))return tr("等待请求验证");
+  const left=at-now;
+  if(left<=0)return tr("等待请求验证");
+  const s=Math.floor(left/1000),d=Math.floor(s/86400),h=Math.floor(s%86400/3600),m=Math.floor(s%3600/60);
+  return (d?d+"d ":"")+h+"h "+m+"m "+String(s%60).padStart(2,"0")+"s";
+}
+function quotaStateText(status){
+  return tr({exhausted:"免费额度耗尽",awaiting_verification:"等待请求验证",available:"上次请求成功",unknown:"状态未知"}[status]||"状态未知");
+}
+function quotaHTML(a){
+  const q=a.free_quota;
+  if(!q)return a.region==="global"?'<div class="quota-box">'+tr("状态未知")+"</div>":"";
+  const free=q.status==="exhausted"
+    ?tr("免费额度耗尽 · 预计重置 ")+'<time data-quota-utc="'+esc(q.reset_at)+'" data-quota-kind="free">'+quotaClock(q.reset_at,Date.now())+"</time> · "+esc(q.reset_at)
+    :quotaStateText(q.status);
+  const paid=q.paid_status==="exhausted"
+    ?tr("付费模型额度耗尽 · 预计重置 ")+'<time data-quota-utc="'+esc(q.paid_reset_at)+'" data-quota-kind="paid">'+quotaClock(q.paid_reset_at,Date.now())+"</time> · "+esc(q.paid_reset_at)
+    :(q.paid_status==="awaiting_verification"?tr("付费模型：等待请求验证"):tr("付费模型：状态未知"));
+  return '<div class="quota-box"><div><b>'+esc(tr("DeepSeek 免费额度"))+"</b> · <span>"+free+"</span></div>"+
+    (q.paid_fallback?'<div class="quota-paid">'+tr("最近一次实际选用了付费回退")+"</div>":"")+
+    '<div class="quota-paid"><b>'+esc(tr("付费模型"))+"</b> · "+paid+"</div>"+
+    '<div><small>'+esc(tr("仅依据已记录的上游重置时间；到期后需由真实请求验证，不保证恢复。"))+"</small></div></div>";
+}
+function globalQuotaText(status){
+  return tr({all_exhausted:"全部免费账号受限，已启用付费回退",exhausted_disabled:"全部免费账号受限，付费回退未开启",unknown:"部分免费账号额度状态未知"}[status]||"部分免费账号额度状态未知");
+}
 function esc(s){return (s||"").replace(/[&<>"']/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]))}
 // htmlUnescape reverses exactly one pass of Go html.EscapeString - the host
 // sanitizer (CPA >=7.2.145 internal/htmlsanitize) HTML-escapes every string
@@ -1406,6 +1461,7 @@ function card(a){
   <h2><span class="cname" title="${displayName}">${displayName}</span><span class="cbadges">${badges}</span></h2>
   <div class="uid">${esc(a.uid||"")} · ${esc(a.name||"")}</div>
   ${progressHTML(cr)}
+  ${quotaHTML(a)}
   ${a.error?`${tr("<div class=\"row\"><span class=\"k\">错误</span><span class=\"v err\">")}${esc(a.error)}</span></div>`:""}
   <div class="actions">${checkinBtn}${claimBtn}${reportBtn}</div>
   </div>`;
@@ -1440,6 +1496,13 @@ function fmtLeft(iso){
 }
 function tickExpiry(){
   if(document.hidden) return;
+  document.querySelectorAll("[data-quota-utc]").forEach(el=>{
+    const at=Date.parse(el.getAttribute("data-quota-utc"));
+    if(!isFinite(at)||at<=Date.now()){
+      el.textContent=tr("等待请求验证");
+      el.removeAttribute("data-quota-utc");
+    }else el.textContent=quotaClock(el.getAttribute("data-quota-utc"),Date.now());
+  });
   document.querySelectorAll("[data-exp]").forEach(el=>{
     const left=fmtLeft(el.getAttribute("data-exp"));
     el.textContent=left.t;
@@ -1449,7 +1512,7 @@ function tickExpiry(){
 }
 let expiryVisibilityBound = false;
 function syncExpiryTimer(){
-  const needed = acctView.mode==="table" && acctView.expanded.size>0;
+  const needed = (acctView.mode==="table" && acctView.expanded.size>0) || document.querySelectorAll("[data-quota-utc]").length>0;
   if(needed && !expiryTimer){
     // Bind the visibility listener lazily so this module has no top-level DOM
     // side effects (it is unit-tested in a bare VM context).
@@ -1566,7 +1629,7 @@ function rowHTML(a){
     <td><span class="chev${isOpen?" open":""}">&#9654;</span> <span class="nm-wrap"><div class="nm-main" title="${name}">${name}</div><div class="nm-sub" title="${uid}">${uid}</div></span></td>
     <td><span class="badge ${rg}">${(a.region||"cn")==="global"?tr("国际"):tr("国内")}</span> <span class="badge ${esc(String(a.plan||"unknown").toLowerCase())}">${esc(planLabel(a.plan))}</span></td>
     <td class="cap"><span class="dot ${dotCls}"></span><span class="badge conc" data-conc="${esc(a.concurrency_key||a.auth_index)}">${cc.cur}/${a.concurrency_limit==null?"—":esc(String(a.concurrency_limit))}</span></td>
-    <td><div class="cred-top"><b>${cr.known?cr.remain:"?"}</b>${cr.known?" / "+cr.size:""}</div>${cr.known?`<div class="mini"><i class="${barCls}" style="width:${pct}%"></i></div>`:""}</td>
+    <td><div class="cred-top"><b>${cr.known?cr.remain:"?"}</b>${cr.known?" / "+cr.size:""}</div>${cr.known?`<div class="mini"><i class="${barCls}" style="width:${pct}%"></i></div>`:""}${quotaHTML(a)}</td>
     <td class="daily" title="${esc(dy.title||dy.sub||"")}"><div><span class="${dy.pill}">${dy.label}</span></div><div class="dsub">${esc(dy.sub||"")}</div></td>
     <td>${warn?`<span class="badge warn" title="${esc(warnTitle)}">${tr("可能已封禁")}</span> `:""}<span class="badge ${st.cls}">${st.label}</span></td>
     <td class="today-cell">${t.requests?esc(String(t.requests))+tr(" 次")+" · "+fmtCred(t.credit):"<span style=\"color:var(--mut)\">—</span>"}</td>
@@ -1608,10 +1671,11 @@ function detailHTML(a){
     <span class="sep">|</span> ${tr("今日")} <b>${ci.today_credit||0}</b>
     <span class="sep">|</span> ${tr("累计")} <b>${ci.total_credits||0}</b>
     ${ci.activity_name?`<span class="sep">|</span> ${esc(ci.activity_name)}`:""}</div>`:"";
-  return `<tr class="detail-row"><td colspan="9"><div class="detail-inner">${head}${table}${checkin}</div></td></tr>`;
+  return `<tr class="detail-row"><td colspan="9"><div class="detail-inner">${head}${quotaHTML(a)}${table}${checkin}</div></td></tr>`;
 }
 
 function renderTable(){
+  syncExpiryTimer();
   const rows=acctFiltered();
   const start=(acctView.page-1)*acctView.per;
   const slice=rows.slice(start,start+acctView.per);
@@ -2094,6 +2158,13 @@ async function load(force, btn){
       ? await api("/refresh", {method:"POST"})
       : await api("/accounts");
     document.getElementById("autoToggle").checked=!!d.checkin_auto;
+    var _ft=document.getElementById("freePaidToggle");
+    if(_ft){ _ft.checked=!!d.free_paid_auto; _ft.disabled=false; }
+    var _gq=document.getElementById("globalQuota");
+    if(_gq){
+      _gq.hidden=!(d.global_quota_status==="all_exhausted"||d.global_quota_status==="exhausted_disabled");
+      _gq.textContent=_gq.hidden?"":globalQuotaText(d.global_quota_status);
+    }
     var _bt=document.getElementById("bonusToggle"); if(_bt) _bt.checked=!!d.daily_bonus;
     var _rs=document.getElementById("regionSel"); if(_rs) _rs.value=(d.oauth_region==="cn")?"cn":"intl";
     lastServerTime=d.server_time||"";
@@ -2265,6 +2336,19 @@ async function claimTrialAll(btn){
 }
 async function toggleAuto(on){
   try{const d=await api("/checkin/config",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({enabled:on})});toast(tr("自动签到")+(d.checkin_auto?tr("已开启 ✅"):tr("已关闭 ⏸")),"ok")}catch(e){toast(tr("设置失败"),"err",e.message)}
+}
+async function toggleFreePaid(on,el){
+  el.disabled=true;
+  try{
+    const d=await api("/free-paid/config",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({enabled:on})});
+    if(d.error||!d.persisted)throw new Error(d.error||tr("宿主未确认保存"));
+    toast(tr("付费回退")+(d.enabled?tr("已开启"):tr("已关闭")),"ok");
+    await load(false);
+  }catch(e){
+    toast(tr("设置失败"),"err",e.message||String(e));
+    await load(false);
+  }
+  el.disabled=false;
 }
 async function toggleBonus(on){
   try{const d=await api("/dailybonus/config",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({enabled:on})});toast(tr("每日奖励")+(d.daily_bonus?tr("已开启 ✅"):tr("已关闭 ⏸")),"ok")}catch(e){toast(tr("设置失败"),"err",e.message)}

@@ -679,6 +679,8 @@ type mmUpdateState struct {
 type wbStateFile struct {
 	Realm  map[string]mmSettings `json:"realm"`
 	Update mmUpdateState         `json:"update"`
+	// ExcludedModels applies to every current and future account in both realms.
+	ExcludedModels []string `json:"excluded_models,omitempty"`
 	// DailyReport is the last growth-report run, persisted because the panel
 	// shows "already reported today" per account and the in-memory summary is
 	// lost on every plugin restart (which would misreport every account).
@@ -702,7 +704,10 @@ type wbStateFile struct {
 	// Tiers records the plan an account is on (free/pro) so routing can keep a
 	// pro-only model away from a free account instead of learning from a 11158
 	// refusal every time. Same keying as Warnings.
-	Tiers map[string]accountTierRec `json:"tiers,omitempty"`
+	Tiers           map[string]accountTierRec `json:"tiers,omitempty"`
+	FreeModelLimits map[string]freeModelLimit `json:"free_model_limits,omitempty"`
+	// Local request selection evidence, not a quota estimate.
+	FreePaidUse *freePaidUse `json:"free_paid_use,omitempty"`
 }
 
 // rememberTrialClaimed persists the fact that an account already used the
@@ -811,8 +816,10 @@ func loadStateLocked() (*wbStateFile, error) {
 	case err == nil:
 		var parsed wbStateFile
 		if jsonErr := json.Unmarshal(raw, &parsed); jsonErr != nil {
-			_ = os.Rename(path, path+".corrupt")
-			state = emptyStateFile()
+			// Preserve the original as well as a recovery copy. Moving it away
+			// would silently clear exclusions on the next load or process restart.
+			_ = atomicWriteFile(path+".corrupt", raw)
+			return nil, fmt.Errorf("cannot read model settings: invalid state JSON")
 		} else {
 			state = &parsed
 			if state.Realm == nil {
@@ -851,11 +858,18 @@ func loadState() (wbStateFile, error) {
 		// hides it from all readers: DailyReport and TrialClaimed were both
 		// dropped, so their persistence looked broken while the data was on
 		// disk the whole time. TestLoadStateCopiesEveryField enforces this.
-		DailyReport:  cloneDailyReport(state.DailyReport),
-		TrialClaimed: cloneBoolMap(state.TrialClaimed),
-		CacheTrace:   cloneBoolPtr(state.CacheTrace),
-		Warnings:     cloneAccountWarnings(state.Warnings),
-		Tiers:        cloneAccountTiers(state.Tiers),
+		DailyReport:     cloneDailyReport(state.DailyReport),
+		TrialClaimed:    cloneBoolMap(state.TrialClaimed),
+		CacheTrace:      cloneBoolPtr(state.CacheTrace),
+		Warnings:        cloneAccountWarnings(state.Warnings),
+		Tiers:           cloneAccountTiers(state.Tiers),
+		FreeModelLimits: cloneFreeModelLimits(state.FreeModelLimits),
+		FreePaidUse: func() *freePaidUse {
+			if state.FreePaidUse == nil { return nil }
+			v := *state.FreePaidUse
+			return &v
+		}(),
+		ExcludedModels:  append([]string(nil), state.ExcludedModels...),
 	}
 	for k, v := range state.Realm {
 		out.Realm[k] = cloneSettings(v)
@@ -932,6 +946,15 @@ func cloneAccountTiers(in map[string]accountTierRec) map[string]accountTierRec {
 func mutateState(fn func(*wbStateFile) error) error {
 	modelsStateMu.Lock()
 	defer modelsStateMu.Unlock()
+	// The callback works on the cache's freshly loaded object. Never publish
+	// that object after a failed mutation or write: in particular, a failed
+	// exclusion clear must not enable models that remain excluded on disk.
+	committed := false
+	defer func() {
+		if !committed {
+			modelsStateCache = nil
+		}
+	}()
 	modelsStateCache = nil // force a re-read of the current file
 	state, err := loadStateLocked()
 	if err != nil {
@@ -948,6 +971,7 @@ func mutateState(fn func(*wbStateFile) error) error {
 	if err := atomicWriteFile(wbStatePath(), raw); err != nil {
 		return err
 	}
+	committed = true
 	return nil
 }
 
@@ -1187,10 +1211,17 @@ func modelsConfigPayload(fetchAccounts map[string]string) map[string]any {
 		realmGlobal: modelsRealmPayload(realmGlobal, fetchAccounts[realmGlobal]),
 		realmCN:     modelsRealmPayload(realmCN, fetchAccounts[realmCN]),
 	}
-	return map[string]any{
+	out := map[string]any{
 		"realms":  realms,
 		"version": map[string]any{"current": version},
 	}
+	state, err := loadState()
+	if err != nil {
+		out["error"] = "cannot read global model exclusions"
+		return out
+	}
+	out["excluded_models"] = orEmptyStrings(state.ExcludedModels)
+	return out
 }
 
 func modelsRealmPayload(realm, fetchAccount string) map[string]any {

@@ -168,13 +168,30 @@ func configure(raw []byte) {
 	nextOAuthRegion := ""
 
 	cfgURL, cfgKey := "", ""
+	var pluginConfig map[string]any
 	if len(raw) > 0 {
 		var req struct {
-			ConfigYAML []byte `json:"config_yaml"`
+			ConfigYAML json.RawMessage `json:"config_yaml"`
+			Config     map[string]any `json:"config"`
 		}
 		if err := json.Unmarshal(raw, &req); err == nil {
-			for _, line := range strings.Split(string(req.ConfigYAML), "\n") {
+			rawYAML := []byte(req.ConfigYAML)
+			if len(rawYAML) > 0 && rawYAML[0] == '"' {
+				var decoded string
+				if err := json.Unmarshal(rawYAML, &decoded); err == nil {
+					rawYAML = []byte(decoded)
+				}
+			}
+			pluginConfig = req.Config
+			for _, line := range strings.Split(string(rawYAML), "\n") {
 				line = strings.TrimSpace(line)
+				if strings.HasPrefix(line, "free_paid_auto:") {
+					v := strings.Trim(strings.TrimSpace(strings.TrimPrefix(line, "free_paid_auto:")), "\"'")
+					if pluginConfig == nil {
+						pluginConfig = make(map[string]any)
+					}
+					pluginConfig["free_paid_auto"] = v
+				}
 				if strings.HasPrefix(line, "checkin_auto:") {
 					v := strings.TrimSpace(strings.TrimPrefix(line, "checkin_auto:"))
 					nextCheckinAuto = v == "true" || v == "1" || v == "yes" || v == "on"
@@ -223,6 +240,7 @@ func configure(raw []byte) {
 		}
 	}
 
+	applyFreePaidConfig(pluginConfig)
 	// Apply each setting under its own lock — no nesting.
 	checkinAutoMu.Lock()
 	checkinAuto = nextCheckinAuto
@@ -296,7 +314,7 @@ func resolveUsageReport(cfgURL, cfgKey string) {
 		strings.TrimSpace(os.Getenv("CPAMP_USAGE_IMPORT_URL")),
 	)
 	if url == "" {
-		url = probeUsageReportURL()
+		url = probeUsageReportURLFn()
 	}
 	key := firstNonEmpty(
 		strings.TrimSpace(cfgKey),
@@ -330,6 +348,8 @@ func probeUsageReportURL() string {
 	}
 	return defaultUsageReportURL
 }
+
+var probeUsageReportURLFn = probeUsageReportURL
 
 // probeURL does a quick HEAD/GET to check if the endpoint is reachable.
 func probeURL(target string, timeout time.Duration) bool {

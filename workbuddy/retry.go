@@ -36,6 +36,8 @@ type failoverCandidate struct {
 	// when every eligible account is cooling; admission still enforces backoff.
 	RateModel     string
 	RecoveryProbe bool
+	FreeModel    string // non-empty only for the Global free/credit switch policy
+	PaidFallback bool
 }
 
 // failoverPool is a single-request snapshot of the eligible accounts.
@@ -234,12 +236,17 @@ func buildBareFailoverPool(routedAuthID, model string, primaryStorage ...[]byte)
 // prefix once, against the executing account's realm). Bare model IDs keep the
 // legacy realm-aware route.
 func buildRequestFailoverPool(model, routedAuthID string, routedStorage []byte, attributes ...map[string]string) (*failoverPool, []byte, error) {
-	realm := mmPrefixRealm(model)
-	rateModel := model
 	var attrs map[string]string
 	if len(attributes) > 0 {
 		attrs = attributes[0]
 	}
+	// Must run before account discovery or fallback resolution: explicitly
+	// excluded manual names cannot be rescued by another account/model.
+	if err := checkModelExclusion(model, attrs); err != nil {
+		return nil, nil, err
+	}
+	realm := mmPrefixRealm(model)
+	rateModel := model
 	hint := realm
 	if hint == "" {
 		if auth, err := parseStored(routedStorage); err == nil {
@@ -250,7 +257,36 @@ func buildRequestFailoverPool(model, routedAuthID string, routedStorage []byte, 
 	if realm == "" {
 		return buildBareFailoverPool(routedAuthID, rateModel, routedStorage), routedStorage, nil
 	}
-	return buildRealmFailoverPool(rateModel, routedAuthID, routedStorage, realm)
+	if realm != realmGlobal || !strings.EqualFold(rateModel, freeFlashModel) || !freePaidAuto.Load() {
+		return buildRealmFailoverPool(rateModel, routedAuthID, routedStorage, realm)
+	}
+	// Reuse the existing Global realm gate for the free route. The opt-in paid
+	// candidates are appended here, not by rewriting the ordinary failover loop.
+	pool, storage, err := buildRealmFailoverPool(rateModel, routedAuthID, routedStorage, realm)
+	if err != nil {
+		return pool, storage, err
+	}
+	free := pool.ordered(storage)
+	for _, c := range free {
+		if c != nil {
+			c.FreeModel = freeFlashModel
+		}
+	}
+	if len(free) > 0 {
+		pool.Primary, pool.Others = free[0], free[1:]
+	}
+	if checkModelExclusion(paidFlashModel, nil) != nil {
+		return pool, storage, nil
+	}
+	for _, c := range free {
+		if c == nil || c.Auth == nil {
+			continue
+		}
+		paid := *c
+		paid.RateModel, paid.PaidFallback, paid.RecoveryProbe = paidFlashModel, true, false
+		pool.Others = append(pool.Others, &paid)
+	}
+	return pool, storage, nil
 }
 
 // authInRealm reports whether a credential belongs to the given realm.
@@ -384,17 +420,17 @@ func (p *failoverPool) ordered(primaryStorage []byte) []*failoverCandidate {
 	var out []*failoverCandidate
 	seen := map[string]bool{}
 	add := func(c *failoverCandidate, storage []byte) {
-		if c == nil || c.AuthID == "" || seen[c.AuthID] {
+		if c == nil || c.AuthID == "" || seen[c.AuthID+"\x00"+c.RateModel] {
 			return
 		}
-		seen[c.AuthID] = true
+		seen[c.AuthID+"\x00"+c.RateModel] = true
 		auth := c.Auth
 		if auth == nil && len(storage) > 0 {
 			if sa, err := parseStored(storage); err == nil {
 				auth = sa
 			}
 		}
-		out = append(out, &failoverCandidate{AuthID: c.AuthID, RecordID: c.RecordID, Aliases: append([]string(nil), c.Aliases...), Auth: auth, RateModel: c.RateModel, RecoveryProbe: c.RecoveryProbe})
+		out = append(out, &failoverCandidate{AuthID: c.AuthID, RecordID: c.RecordID, Aliases: append([]string(nil), c.Aliases...), Auth: auth, RateModel: c.RateModel, RecoveryProbe: c.RecoveryProbe, FreeModel: c.FreeModel, PaidFallback: c.PaidFallback})
 	}
 	add(p.Primary, primaryStorage)
 	for _, c := range p.Others {
@@ -415,7 +451,7 @@ func upstreamAttempt(ctx context.Context, body []byte, model string, cand *failo
 	if cand == nil || cand.Auth == nil {
 		return nil, fmt.Errorf("no auth available")
 	}
-	httpReq, err := http.NewRequestWithContext(ctx, http.MethodPost, endpointChatFor(cand.Auth), bytes.NewReader(body))
+	httpReq, err := http.NewRequestWithContext(ctx, http.MethodPost, endpointChatFor(cand.Auth), bytes.NewReader(billingAttemptBody(body, cand)))
 	if err != nil {
 		return nil, err
 	}
@@ -464,6 +500,18 @@ func upstreamStatusOf(err error) (int, string) {
 		return ue.status, ue.body
 	}
 	return 0, ""
+}
+
+// Keep full upstream refusals for reset parsing; Error() is intentionally
+// truncated for display and can cut off a long vendor message's timestamp.
+func upstreamFailureBody(err error) string {
+	if _, body := upstreamStatusOf(err); body != "" {
+		return body
+	}
+	if err != nil {
+		return err.Error()
+	}
+	return ""
 }
 
 // errEmptyStream marks an upstream that answered 200 but closed before any
@@ -530,7 +578,11 @@ func runFailoverForSession(cands []*failoverCandidate, sessionKey string, attemp
 	busy := false
 	finishErrorRetries := 0
 	tierBlocked, tierBlockedModel := false, ""
-	for _, cand := range chatSessions.preferred(sessionKey, cands) {
+	ordered := preferFreeCandidates(sessionKey, append([]*failoverCandidate(nil), cands...))
+	for i, cand := range ordered {
+		if cand.PaidFallback && (hasAnotherRestoredFreeRoute(cand, cands) || !allFreeQuotasExhausted(cands) || hasPendingFreeCandidate(ordered[:i], cands)) {
+			break
+		}
 		// A pro-only model on an account already known to be free: skip it
 		// without a round-trip and remember why, so the final error can say so.
 		if blocked, model := candidateProOnlyBlocked(cand); blocked {
@@ -548,15 +600,22 @@ func runFailoverForSession(cands []*failoverCandidate, sessionKey string, attemp
 		if release == nil {
 			continue
 		}
+		if cand.PaidFallback && (hasAnotherRestoredFreeRoute(cand, cands) || !allFreeQuotasExhausted(cands) || hasPendingFreeCandidate(ordered[:i], cands)) {
+			release()
+			break
+		}
 		res.Tried = append(res.Tried, cand.AuthID)
 		outcome, status, body, err := func() (outcome attemptOutcome, status int, body string, err error) {
 			defer release()
 			binding := chatSessions.begin(sessionKey, accountGateKey(cand))
 			defer func() { chatSessions.finish(sessionKey, binding, outcome == outcomeSuccess) }()
 			outcome, status, body, err = attemptFn(cand)
+			if outcome != outcomeSuccess && cand.FreeModel != "" && !confirmedFreeLimit(status, body).IsZero() {
+				outcome = outcomeRateLimited
+			}
 			// Publish quarantine before another request can take the freed slot.
 			if outcome == outcomeRateLimited || outcome == outcomeAccountExhausted || outcome == outcomeModelNotAllowed {
-				markCandidateUnavailable(cand, outcome, body)
+				markCandidateUnavailable(cand, outcome, body, status)
 			} else if outcome == outcomeSuccess {
 				resetCandidateCooldown(cand)
 			}
@@ -567,7 +626,7 @@ func runFailoverForSession(cands []*failoverCandidate, sessionKey string, attemp
 		// conversation fails on several accounts). Retry once on the next
 		// candidate without marking this one unavailable; the upstream billed
 		// nothing for the rejected attempt.
-		if errors.Is(err, errUpstreamFinishError) && finishErrorRetries < 1 {
+		if errors.Is(err, errUpstreamFinishError) && finishErrorRetries < 1 && !cand.PaidFallback {
 			finishErrorRetries++
 			// Remember the rejection: with no further candidate the loop ends
 			// here, and an unset res would be reported as 429 "all accounts
@@ -629,7 +688,11 @@ func runStreamFailoverForSession(cands []*failoverCandidate, sessionKey string, 
 	busy := false
 	finishErrorRetries := 0
 	tierBlocked, tierBlockedModel := false, ""
-	for _, cand := range chatSessions.preferred(sessionKey, cands) {
+	ordered := preferFreeCandidates(sessionKey, append([]*failoverCandidate(nil), cands...))
+	for i, cand := range ordered {
+		if cand.PaidFallback && (hasAnotherRestoredFreeRoute(cand, cands) || !allFreeQuotasExhausted(cands) || hasPendingFreeCandidate(ordered[:i], cands)) {
+			break
+		}
 		if blocked, model := candidateProOnlyBlocked(cand); blocked {
 			tierBlocked, tierBlockedModel = true, model
 			continue
@@ -645,6 +708,10 @@ func runStreamFailoverForSession(cands []*failoverCandidate, sessionKey string, 
 		if release == nil {
 			continue
 		}
+		if cand.PaidFallback && (hasAnotherRestoredFreeRoute(cand, cands) || !allFreeQuotasExhausted(cands) || hasPendingFreeCandidate(ordered[:i], cands)) {
+			release()
+			break
+		}
 		res.Tried = append(res.Tried, cand.AuthID)
 		emitted, status, err := func() (emitted bool, status int, err error) {
 			defer release()
@@ -654,8 +721,8 @@ func runStreamFailoverForSession(cands []*failoverCandidate, sessionKey string, 
 			if err == nil {
 				resetCandidateCooldown(cand)
 			} else if !emitted {
-				if outcome := classifyAccountFailure(status, err.Error()); outcome != outcomeStop {
-					markCandidateUnavailable(cand, outcome, err.Error())
+				if outcome := classifyBillingFailure(cand, status, upstreamFailureBody(err)); outcome != outcomeStop {
+					markCandidateUnavailable(cand, outcome, upstreamFailureBody(err), status)
 				}
 			}
 			return emitted, status, err
@@ -666,7 +733,7 @@ func runStreamFailoverForSession(cands []*failoverCandidate, sessionKey string, 
 		// CB-053: a finish_reason "error" rejection is probabilistic per
 		// conversation, not account-scoped, and the upstream billed nothing.
 		// Retry once while nothing client-visible has been emitted.
-		if errors.Is(err, errUpstreamFinishError) && !emitted && finishErrorRetries < 1 {
+		if errors.Is(err, errUpstreamFinishError) && !emitted && finishErrorRetries < 1 && !cand.PaidFallback {
 			finishErrorRetries++
 			// With no further candidate the loop ends here; keep the rejection
 			// so it is not reported as 429 "all accounts unavailable".
@@ -678,13 +745,13 @@ func runStreamFailoverForSession(cands []*failoverCandidate, sessionKey string, 
 			return failoverResult{Outcome: outcomeStop, AuthID: cand.AuthID, Tried: res.Tried,
 				Emitted: true, Status: status, Body: err.Error(), Err: err}
 		}
-		outcome := classifyAccountFailure(status, err.Error())
+		outcome := classifyBillingFailure(cand, status, upstreamFailureBody(err))
 		if outcome != outcomeStop {
 			res.Outcome, res.AuthID = outcome, cand.AuthID
 			if outcome == outcomeModelNotAllowed {
 				res.Status, res.Body = http.StatusBadRequest, proTierBlockedMessage(cand.RateModel)
 			} else {
-				res.Status, res.Body = status, err.Error()
+				res.Status, res.Body = status, upstreamFailureBody(err)
 			}
 			res.Err = &upstreamStatusError{status: res.Status, body: res.Body}
 			continue
@@ -728,7 +795,7 @@ func unavailableFailoverResult(res failoverResult, busy ...bool) failoverResult 
 // Credit rejection uses the existing 30-minute backoff when no reset is
 // provided. This is process-local, independent of lifecycle_auto, and never
 // disables/deletes an auth file; replenished accounts can be retried later.
-func markCandidateUnavailable(c *failoverCandidate, outcome attemptOutcome, body string) {
+func markCandidateUnavailable(c *failoverCandidate, outcome attemptOutcome, body string, statuses ...int) {
 	if c == nil {
 		return
 	}
@@ -744,6 +811,13 @@ func markCandidateUnavailable(c *failoverCandidate, outcome attemptOutcome, body
 	// request skips instead of re-learning.
 	if upstreamErrorCode(body) == modelNotAllowedCode {
 		markCandidateModelNotAllowed(c)
+		return
+	}
+	status := 0
+	if len(statuses) > 0 {
+		status = statuses[0]
+	}
+	if markFreePaidUnavailable(c, outcome, body, status) {
 		return
 	}
 	reason := "429"
@@ -784,6 +858,7 @@ func markCandidateCooldown(c *failoverCandidate, resetAt time.Time) {
 }
 
 func resetCandidateCooldown(c *failoverCandidate) {
+	clearFreeLimit(c)
 	for _, key := range candidateCooldownIDs(c) {
 		if c.RateModel == "" {
 			resetAuthCooldown(key) // legacy/test callers

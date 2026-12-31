@@ -219,6 +219,9 @@ func hostHTTPDo(req *http.Request) (*hostHTTPResponse, error) {
 		_ = req.Body.Close()
 		bodyBytes = b
 	}
+	if err := checkExcludedChatBody(req, bodyBytes); err != nil {
+		return nil, err
+	}
 	// Windows stack movement mitigation: nested host calls during synchronous
 	// RPCs (model.for_auth, management.handle) cause the host stack to move,
 	// rendering the stack response pointer dangling and causing "unexpected
@@ -361,6 +364,9 @@ func hostHTTPDoStream(req *http.Request) (*hostHTTPStream, int, http.Header, err
 		}
 		_ = req.Body.Close()
 		bodyBytes = b
+	}
+	if err := checkExcludedChatBody(req, bodyBytes); err != nil {
+		return nil, 0, nil, err
 	}
 	// Match hostHTTPDo's Windows mitigation: nested synchronous callbacks can
 	// invalidate the C stack response pointer on the host's Windows loader.

@@ -466,6 +466,7 @@ func wbRegistration() registration {
 			GitHubRepository: "https://github.com/zidanefaqih/codebuddy-intl-cpa",
 			Logo:             pluginLogoURL,
 			ConfigFields: []pluginapi.ConfigField{
+				{Name: "free_paid_auto", Type: pluginapi.ConfigFieldTypeBoolean, Description: "Opt-in Global DeepSeek free-first quota switch. Only after a confirmed free-window refusal, all eligible free accounts exhausted, an expired reset and upstream paid-switch approval may this route use deepseek-v4.1-flash-sg credits (default false)."},
 				{Name: "checkin_auto", Type: pluginapi.ConfigFieldTypeBoolean, Description: "Enable daily auto check-in at 09:00 and 21:00 local time for CN and Global accounts (default true). Global check-in is separate from daily_bonus."},
 				{Name: "lifecycle_auto", Type: pluginapi.ConfigFieldTypeBoolean, Description: "Auto disable CN / delete Global when credits exhausted; re-enable CN after check-in restores credits (default true)."},
 				{Name: "token_keepalive", Type: pluginapi.ConfigFieldTypeBoolean, Description: "Enable daily access-token refresh at 22:00 local time to prevent Keycloak offline-session expiry (default true)."},
@@ -907,6 +908,7 @@ func handleExecExecute(raw []byte) ([]byte, error) {
 	// prepareUpstreamBody does forceStream + normalizeTools + rewriteSystem +
 	// ensureSystemMessage + rewriteModel in ONE unmarshal/marshal pass.
 	body := prepareUpstreamBody(req.Payload, req.OriginalRequest, sa, upstreamModel)
+	executedModel := upstreamModel
 	trace := newCacheTrace(req.Payload, req.OriginalRequest, body, req.Metadata, started)
 
 	// Failover (v0.8.8): when the routed account answers 429 / code 6004, the
@@ -916,7 +918,8 @@ func handleExecExecute(raw []byte) ([]byte, error) {
 	cands := pool.ordered(req.StorageJSON)
 	var completion []byte
 	fin := runFailoverForSession(cands, requestSessionKey(req, body, accountRegion(sa)), func(cand *failoverCandidate) (attemptOutcome, int, string, error) {
-		out, err := upstreamAttempt(context.Background(), body, req.Model, cand, trace)
+		executedModel = executedCandidateModel(cand, upstreamModel)
+		out, err := upstreamAttempt(context.Background(), body, executedModel, cand, trace)
 		completion = out // nil on error
 		return classifyNonStream(out, err)
 	})
@@ -925,14 +928,14 @@ func handleExecExecute(raw []byte) ([]byte, error) {
 		answered := findCandidate(cands, fin.AuthID)
 		usageAuthID := fin.AuthID
 		usageUID := candUID(answered, authUID)
-		publishUsage(req.Model, upstreamModel, usageAuthID, started, usageDetailFromCompletion(completion), false, 0, "")
-		recordUsageMap(req.Model, upstreamModel, usageAuthID, usageUID, started, usageMapFromCompletion(completion), false, trace)
+		publishUsage(req.Model, executedModel, usageAuthID, started, usageDetailFromCompletion(completion), false, 0, "")
+		recordUsageMap(req.Model, executedModel, usageAuthID, usageUID, started, usageMapFromCompletion(completion), false, trace)
 		onFailoverSuccess(req.AuthID, fin.AuthID, candRecordID(answered, fin.AuthID), authUID)
 		return okEnvelope(pluginapi.ExecutorResponse{Payload: completion})
 	default:
 		usageAuthID, usageUID := failureIdentity(cands, fin, req.AuthID, authUID)
-		publishUsage(req.Model, upstreamModel, usageAuthID, started, usage.Detail{}, true, fin.Status, fin.Body)
-		recordUsageMap(req.Model, upstreamModel, usageAuthID, usageUID, started, nil, true, trace)
+		publishUsage(req.Model, executedModel, usageAuthID, started, usage.Detail{}, true, fin.Status, fin.Body)
+		recordUsageMap(req.Model, executedModel, usageAuthID, usageUID, started, nil, true, trace)
 		// Exhaustion is handled non-destructively by the retry loop, not by
 		// lifecycle's Global delete policy.
 		if fin.Outcome == outcomeStop && fin.Status > 0 && !isRateLimitResponse(fin.Status, fin.Body) {
@@ -978,6 +981,7 @@ func handleExecStream(raw []byte) ([]byte, error) {
 	}
 	// Single-pass JSON rewrite (see handleExecExecute for the non-stream path).
 	body := prepareUpstreamBody(req.Payload, req.OriginalRequest, sa, upstreamModel)
+	executedModel := upstreamModel
 	trace := newCacheTrace(req.Payload, req.OriginalRequest, body, req.Metadata, started)
 
 	headers := streamHeaders()
@@ -992,6 +996,7 @@ func handleExecStream(raw []byte) ([]byte, error) {
 		fin := runFailoverForSession(cands, requestSessionKey(req.ExecutorRequest, body, accountRegion(sa)), func(cand *failoverCandidate) (attemptOutcome, int, string, error) {
 			var statusCode int
 			var err error
+			executedModel = executedCandidateModel(cand, upstreamModel)
 			chunks, statusCode, err = collectStreamAttempt(body, cand, sseFramed, collector, trace)
 			if err != nil {
 				if len(chunks) > 0 {
@@ -1003,10 +1008,11 @@ func handleExecStream(raw []byte) ([]byte, error) {
 				if statusCode == 0 {
 					return outcomeStop, 0, "", err
 				}
-				if outcome := classifyAccountFailure(statusCode, err.Error()); outcome != outcomeStop {
-					return outcome, statusCode, err.Error(), err
+				failureBody := upstreamFailureBody(err)
+				if outcome := classifyBillingFailure(cand, statusCode, failureBody); outcome != outcomeStop {
+					return outcome, statusCode, failureBody, err
 				}
-				return outcomeStop, statusCode, err.Error(), err
+				return outcomeStop, statusCode, failureBody, err
 			}
 			return outcomeSuccess, 0, "", nil
 		})
@@ -1015,8 +1021,8 @@ func handleExecStream(raw []byte) ([]byte, error) {
 			answered := findCandidate(cands, fin.AuthID)
 			usageAuthID := fin.AuthID
 			usageUID := candUID(answered, authUID)
-			publishUsage(req.Model, upstreamModel, usageAuthID, started, collector.detail(), false, 0, "")
-			recordUsageMap(req.Model, upstreamModel, usageAuthID, usageUID, started, collector.lastMap(), false, trace)
+			publishUsage(req.Model, executedModel, usageAuthID, started, collector.detail(), false, 0, "")
+			recordUsageMap(req.Model, executedModel, usageAuthID, usageUID, started, collector.lastMap(), false, trace)
 			onFailoverSuccess(req.AuthID, fin.AuthID, candRecordID(answered, fin.AuthID), authUID)
 			return okEnvelope(streamResponse{Headers: headers, Chunks: chunks})
 		default:
@@ -1026,13 +1032,13 @@ func handleExecStream(raw []byte) ([]byte, error) {
 				answered := findCandidate(cands, fin.AuthID)
 				usageAuthID := fin.AuthID
 				usageUID := candUID(answered, authUID)
-				publishUsage(req.Model, upstreamModel, usageAuthID, started, collector.detail(), true, fin.Status, fin.Body)
-				recordUsageMap(req.Model, upstreamModel, usageAuthID, usageUID, started, collector.lastMap(), true, trace)
+				publishUsage(req.Model, executedModel, usageAuthID, started, collector.detail(), true, fin.Status, fin.Body)
+				recordUsageMap(req.Model, executedModel, usageAuthID, usageUID, started, collector.lastMap(), true, trace)
 				return okEnvelope(streamResponse{Headers: headers, Chunks: chunks})
 			}
 			usageAuthID, usageUID := failureIdentity(cands, fin, req.AuthID, authUID)
-			publishUsage(req.Model, upstreamModel, usageAuthID, started, usage.Detail{}, true, fin.Status, fin.Body)
-			recordUsageMap(req.Model, upstreamModel, usageAuthID, usageUID, started, collector.lastMap(), true, trace)
+			publishUsage(req.Model, executedModel, usageAuthID, started, usage.Detail{}, true, fin.Status, fin.Body)
+			recordUsageMap(req.Model, executedModel, usageAuthID, usageUID, started, collector.lastMap(), true, trace)
 			if fin.Outcome == outcomeStop && fin.Status > 0 && !isRateLimitResponse(fin.Status, fin.Body) {
 				reconcileByUID(usageUID, fin.Status, fin.Body)
 			}
@@ -1058,7 +1064,7 @@ func handleExecStream(raw []byte) ([]byte, error) {
 // cand, cleaning chunks through the collector. Mirrors the legacy
 // collectUpstreamStream body, parameterized by candidate.
 func collectStreamAttempt(body []byte, cand *failoverCandidate, sseFramed bool, collector *sseUsageCollector, traces ...*requestCacheTrace) ([]pluginapi.ExecutorStreamChunk, int, error) {
-	httpReq, err := http.NewRequest(http.MethodPost, endpointChatFor(cand.Auth), bytes.NewReader(body))
+	httpReq, err := http.NewRequest(http.MethodPost, endpointChatFor(cand.Auth), bytes.NewReader(billingAttemptBody(body, cand)))
 	if err != nil {
 		return nil, 0, err
 	}

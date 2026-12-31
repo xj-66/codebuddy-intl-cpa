@@ -244,6 +244,13 @@ func handleManagement(raw []byte) ([]byte, error) {
 			status = http.StatusBadRequest
 		}
 		return okEnvelope(mgmtJSONResponse(status, out))
+	case req.Method == http.MethodPost && path == base+"/free-paid/config":
+		out, status := handleFreePaidConfig(req)
+		return okEnvelope(mgmtJSONResponse(status, out))
+	case req.Method == http.MethodGet && path == base+"/models/exclusions":
+		return okEnvelope(mgmtJSONResponse(http.StatusOK, handleModelExclusionsGet()))
+	case req.Method == http.MethodPost && path == base+"/models/exclusions":
+		return okEnvelope(mgmtJSONResponse(http.StatusOK, handleModelExclusionsPost(req)))
 	case req.Method == http.MethodGet && path == base+"/usage":
 		return okEnvelope(mgmtJSONResponse(http.StatusOK, handleUsageQuery(req)))
 	case req.Method == http.MethodGet && path == base+"/usage/summary":
@@ -392,6 +399,7 @@ func mutatingManagementPath(path string) bool {
 	case base + "/refresh",
 		base + "/checkin",
 		base + "/checkin/config",
+		base + "/models/exclusions",
 		base + "/import",
 		base + "/trial",
 		base + "/keepalive",

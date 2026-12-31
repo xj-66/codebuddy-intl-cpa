@@ -15,6 +15,7 @@ function slice(start, end) {
 
 // Real helpers from the panel, plus the table module under test.
 const escSrc = slice('function esc(', 'function planLabel(');
+const quotaSrc = slice('function quotaClock(', 'function esc(');
 const planLabelSrc = slice('function planLabel(', 'function progressHTML(');
 const creditOfSrc = slice('function creditOf(', 'function renderSummary(');
 const acctFilterSrc = slice('function accountsForFilter(', 'function creditOf(');
@@ -33,7 +34,7 @@ const ctx = {
   CSS: {escape: s => s},
 };
 vm.createContext(ctx);
-vm.runInContext(escSrc + planLabelSrc + acctFilterSrc + creditOfSrc + tableSrc + lazySrc + pickedSrc + checkinActionsSrc + checkinResultsSrc, ctx);
+vm.runInContext(quotaSrc + escSrc + planLabelSrc + acctFilterSrc + creditOfSrc + tableSrc + lazySrc + pickedSrc + checkinActionsSrc + checkinResultsSrc, ctx);
 
 // `const` declarations inside a VM script are script-scoped, not properties of
 // the context object, so pull the state object out explicitly.

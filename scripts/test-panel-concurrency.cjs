@@ -15,7 +15,10 @@ const escCtx = {tr};
 vm.createContext(escCtx);
 vm.runInContext(escSrc, escCtx);
 const esc = escCtx.esc;
-const cardCtx = {tr, esc};
+const quotaSrc = html.slice(html.indexOf('function quotaClock('), html.indexOf('function esc('));
+const cardCtx = {tr, esc, Date};
+vm.createContext(cardCtx);
+vm.runInContext(quotaSrc, cardCtx);
 vm.createContext(cardCtx);
 vm.runInContext(html.slice(html.indexOf('function planLabel('), html.indexOf('function card(')) === '' ? '' : html.slice(html.indexOf('function planLabel('), html.indexOf('let currentFilter')), cardCtx);
 
