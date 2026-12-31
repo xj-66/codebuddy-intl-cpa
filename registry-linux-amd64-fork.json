@@ -1,0 +1,29 @@
+{
+  "schema_version": 2,
+  "plugins": [
+    {
+      "id": "workbuddy",
+      "name": "CodeBuddy Intl CPA (xj-66 fork)",
+      "description": "Pinned Linux amd64 installer manifest for the tested xj-66 CodeBuddy Intl CPA fork release.",
+      "author": "xj-66",
+      "version": "0.10.0-fork.2",
+      "release_tag": "v0.10.0-fork.2",
+      "repository": "https://github.com/xj-66/codebuddy-intl-cpa",
+      "homepage": "https://github.com/xj-66/codebuddy-intl-cpa/releases/tag/v0.10.0-fork.2",
+      "license": "MIT",
+      "install": {
+        "type": "direct",
+        "artifacts": [
+          {
+            "goos": "linux",
+            "goarch": "amd64",
+            "url": "https://github.com/xj-66/codebuddy-intl-cpa/releases/download/v0.10.0-fork.2/workbuddy_0.10.0-fork.2_linux_amd64.zip",
+            "sha256": "aa8331bb251dc3288c6601eab1827aa487c65d411b8219095132198c7a153075",
+            "size": 3433006
+          }
+        ]
+      },
+      "tags": ["CodeBuddy", "Global", "Intl", "Fork"]
+    }
+  ]
+}
