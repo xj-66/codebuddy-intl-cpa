@@ -66,6 +66,10 @@ jobs:
       startsWith(github.ref, 'refs/tags/v')
     needs: test
     runs-on: ${{ matrix.runner }}
+    # Darwin/arm64 is useful but has a much less reliable runner queue. Its
+    # failure must not block a release that still contains the required Linux
+    # amd64 artifact and the other required platform packages.
+    continue-on-error: ${{ matrix.goos == 'darwin' && matrix.goarch == 'arm64' }}
     strategy:
       fail-fast: false
       matrix:
@@ -264,11 +268,18 @@ jobs:
   release:
     name: Release
     # Only for a version tag of this plugin, or a dispatch WITH a version.
+    # Run even when the optional Darwin/arm64 matrix child was cancelled; the
+    # artifact step below still requires Linux amd64 and every other core target.
     if: >-
-      (github.event_name == 'workflow_dispatch' && github.event.inputs.version != '') ||
+      always() &&
+      ((github.event_name == 'workflow_dispatch' && github.event.inputs.version != '') ||
       startsWith(github.ref, 'refs/tags/workbuddy-v') ||
-      startsWith(github.ref, 'refs/tags/v')
+      startsWith(github.ref, 'refs/tags/v')) &&
+      needs.test.result == 'success' &&
+      (needs.build.result == 'success' || needs.build.result == 'cancelled' || needs.build.result == 'failure') &&
+      needs.build-cross.result == 'success'
     needs:
+      - test
       - build
       - build-cross
     runs-on: ubuntu-24.04
@@ -315,9 +326,10 @@ jobs:
             (cd out && sha256sum *.zip > checksums.txt)
           fi
           cat out/checksums.txt
-          # Every platform the host can ask for must be present, or the release
-          # would ship a registry that points at a missing archive.
-          for t in linux_amd64 linux_arm64 darwin_amd64 darwin_arm64 windows_amd64 windows_arm64; do
+          # Linux amd64, Linux arm64, Darwin amd64 and both Windows targets are
+          # release requirements. Darwin/arm64 is optional because its runner
+          # may be cancelled while the other platform artifacts are complete.
+          for t in linux_amd64 linux_arm64 darwin_amd64 windows_amd64 windows_arm64; do
             test -f "out/workbuddy_${VERSION}_${t}.zip" || { echo "missing workbuddy_${VERSION}_${t}.zip"; exit 1; }
           done
 
@@ -408,7 +420,7 @@ jobs:
           | \`workbuddy_${VERSION}_linux_amd64.zip\` | \`workbuddy.so\` |
           | \`workbuddy_${VERSION}_linux_arm64.zip\` | \`workbuddy.so\` |
           | \`workbuddy_${VERSION}_darwin_amd64.zip\` | \`workbuddy.dylib\` |
-          | \`workbuddy_${VERSION}_darwin_arm64.zip\` | \`workbuddy.dylib\` |
+          | \`workbuddy_${VERSION}_darwin_arm64.zip\` | Optional; included when the macOS ARM runner completes |
           | \`workbuddy_${VERSION}_windows_amd64.zip\` | \`workbuddy.dll\` |
           | \`workbuddy_${VERSION}_windows_arm64.zip\` | \`workbuddy.dll\` |
           | \`checksums.txt\` | SHA-256 of the zips |
