@@ -44,7 +44,7 @@
   color-scheme:dark
 }
 *{box-sizing:border-box}body{margin:0;background:var(--bg);color:var(--fg);font:14px/1.5 -apple-system,"Segoe UI",Roboto,"PingFang SC","Microsoft YaHei",sans-serif}
-.wrap{max-width:1100px;margin:0 auto;padding:76px 16px 24px}
+.wrap{width:100%;max-width:1800px;margin:0 auto;padding:76px clamp(16px,2vw,36px) 24px}
 .panel-heading{display:flex;justify-content:space-between;align-items:center;gap:12px;flex-wrap:wrap;margin-bottom:4px}.language-control{display:flex;gap:8px;align-items:center;color:var(--mut);font-size:13px}.language-control select{background:var(--input-bg);color:var(--fg);border:1px solid var(--border);border-radius:8px;padding:6px 8px;font:inherit}
 h1{font-size:20px;margin:0 0 4px}.sub{color:var(--mut);font-size:13px;margin-bottom:20px}
 .bar{display:flex;gap:8px;align-items:center;margin-bottom:16px;flex-wrap:wrap}
@@ -125,9 +125,10 @@ button.sec{background:var(--btn-sec);color:var(--fg)}button.sec:hover{background
 .mini i.err{background:var(--err)}
 .daily{white-space:nowrap}
 .daily .dsub{color:var(--mut);font-size:10.5px;margin-top:2px;max-width:190px;overflow:hidden;text-overflow:ellipsis}
-.quota-box{margin:10px 0;padding:9px 11px;border:1px solid var(--border);border-radius:8px;font-size:12px;line-height:1.7}
-.quota-box b{font-weight:600}
-.quota-box small{color:var(--mut)}
+.quota-line{max-width:290px;margin-top:5px;color:var(--mut);font-size:10.5px;line-height:1.45;white-space:normal;overflow-wrap:anywhere}
+.quota-line .quota-reset{color:var(--warn);font-weight:600}
+.quota-line .quota-paid{display:block;color:var(--mut);margin-top:2px}
+.quota-line .quota-paid .quota-reset{color:var(--acc)}
 .quota-summary{width:100%;margin:8px 0;font-size:12px;color:var(--warn)}
 .pill-done,.pill-wait,.pill-off,.pill-err{border-radius:99px;padding:2px 8px;font-size:10.5px;font-weight:600;white-space:nowrap}
 .pill-done{background:var(--ok-soft);color:var(--ok);border:1px solid var(--ok-border)}
@@ -194,8 +195,8 @@ button.sec{background:var(--btn-sec);color:var(--fg)}button.sec:hover{background
 .pb-meta{font-size:11px;color:var(--mut);margin-top:6px}
 .actions{margin-top:12px;display:flex;gap:8px}
 .field-input{flex:1;background:var(--input-bg);border:1px solid var(--border);border-radius:8px;padding:8px 12px;color:var(--fg)}
-/* 右上角滑入通知栈 */
-.toasts{position:fixed;top:16px;right:16px;display:flex;flex-direction:column;gap:10px;z-index:9999;max-width:360px}
+/* 底部居中通知栈，避开 CPA 主界面右上角的浮层 */
+.toasts{position:fixed;left:50%;bottom:18px;top:auto;right:auto;transform:translateX(-50%);display:flex;flex-direction:column;align-items:center;gap:10px;z-index:9999;width:min(480px,calc(100vw - 28px));max-width:480px}
 .toast{background:var(--card);border:1px solid var(--border);border-left:4px solid var(--acc);border-radius:var(--radius-md);padding:14px 18px;font-size:13px;box-shadow:var(--toast-shadow);transform:translateX(120%);opacity:0;transition:transform .3s cubic-bezier(.2,.9,.3,1.1),opacity .25s;cursor:pointer;word-break:break-all}
 .toast.show{transform:translateX(0);opacity:1}
 .toast.ok{border-left-color:var(--ok);background:var(--ok-soft)}
@@ -356,13 +357,13 @@ button .spin{border-color:var(--on-acc);border-top-color:transparent}
 .mmod pre.yaml{background:var(--code-bg);border:1px solid var(--border);border-radius:8px;padding:12px;font-size:12px;font-family:ui-monospace,monospace;color:var(--code-fg);overflow-x:auto;margin-top:10px;display:none;white-space:pre}
 .mm-save-all{background:var(--ok);border:1px solid var(--ok);color:var(--on-acc)}
 .mm-save-all:hover{filter:brightness(1.08)}
-/* ===== Update checker — fixed pojok kiri atas ===== */
+/* ===== Separate source baseline and fork release status ===== */
 .uwidget{position:fixed;top:14px;left:14px;z-index:9500}
 .ubtn{position:relative;max-width:calc(100vw - 28px);text-align:left;background:var(--surface-muted);color:var(--fg);border:1px solid var(--border);font-weight:600}
 .ubtn.has-update{border-color:var(--warn-border);background:var(--warn-soft);color:var(--warn)}
 .udot{position:absolute;top:-8px;right:-8px;min-width:20px;height:20px;background:var(--err);color:#fff;font-size:11px;font-weight:800;border-radius:10px;display:flex;align-items:center;justify-content:center;padding:0 5px;border:2px solid var(--bg);animation:upulse 1.8s infinite}
 @keyframes upulse{0%,100%{transform:scale(1)}50%{transform:scale(1.18)}}
-.upop{position:absolute;top:44px;left:0;width:min(360px,calc(100vw - 28px));background:var(--card);color:var(--fg);border:1px solid var(--border);border-radius:12px;box-shadow:var(--modal-shadow);display:none;z-index:60;overflow:hidden}
+.upop{position:absolute;top:44px;left:0;width:min(430px,calc(100vw - 28px));background:var(--card);color:var(--fg);border:1px solid var(--border);border-radius:12px;box-shadow:var(--modal-shadow);display:none;z-index:60;overflow:hidden}
 .upop.open{display:block}
 .uhead{padding:12px 16px;border-bottom:1px solid var(--border);display:flex;justify-content:space-between;align-items:center}
 .uhead .t{font-size:12px;color:var(--mut);text-transform:uppercase;letter-spacing:.5px}
@@ -439,21 +440,27 @@ button .spin{border-color:var(--on-acc);border-top-color:transparent}
 <body>
 <!-- Current / upstream release always visible; only the notification dot is conditional. -->
 <div class="uwidget" id="uwidget">
-  <button type="button" class="ubtn" id="ubtn" aria-expanded="false" aria-controls="upop"><span id="ulabel" data-i18n="当前 / 上游版本 — 正在检查…">当前 / 上游版本 — 正在检查…</span><span class="udot" id="udot" style="display:none">1</span></button>
+  <button type="button" class="ubtn" id="ubtn" aria-expanded="false" aria-controls="upop"><span id="ulabel" data-i18n="源库 — · Fork — · 正在检查…">源库 — · Fork — · 正在检查…</span><span class="udot" id="udot" style="display:none">1</span></button>
   <div class="upop" id="upop">
     <div class="uhead">
-      <div><div class="t" data-i18n="当前版本">当前版本</div><div class="cur" id="ucur">—</div></div>
+      <div><div class="t" data-i18n="当前 Fork 版本">当前 Fork 版本</div><div class="cur" id="ucur">—</div></div>
       <button type="button" class="sec" style="padding:4px 8px;font-size:12px" id="urecheck" data-i18n="↻ 立即检查">↻ 立即检查</button>
     </div>
     <div class="ubody">
       <div class="upbox unknown" id="ustatusbox">
         <div class="t" id="ustatus" data-i18n="正在检查…">正在检查…</div>
-        <div class="n"><span data-i18n="上游发布版">上游发布版</span>: <span class="hl" id="ulatest">—</span></div>
+        <div class="n"><span data-i18n="上游源库基线">上游源库基线</span>: <span class="hl" id="usourcecur">—</span></div>
+        <div class="n"><span data-i18n="源库最新发布版">源库最新发布版</span>: <span class="hl" id="ulatest">—</span></div>
+      </div>
+      <div class="upbox unknown" id="uforkbox">
+        <div class="t" id="uforkstatus" data-i18n="正在检查 Fork 更新…">正在检查 Fork 更新…</div>
+        <div class="n"><span data-i18n="当前 Fork 版本">当前 Fork 版本</span>: <span class="hl" id="uforkcurrent">—</span></div>
+        <div class="n"><span data-i18n="Fork 最新发布版">Fork 最新发布版</span>: <span class="hl" id="uforklatest">—</span></div>
       </div>
       <button type="button" class="btn-update" id="ugithub" data-i18n="⬇ 通过 GitHub 更新">⬇ 通过 GitHub 更新</button>
       <div class="unotes" id="unotes" style="display:none"><b id="uwn" data-i18n="发布说明">发布说明</b><div id="uchangelog" class="mdbody"></div></div>
       <div class="vrow"><span class="k" data-i18n="发布说明">发布说明</span><a href="#" id="urelease">View on GitHub ↗</a></div>
-      <div class="vrow"><span class="k" data-i18n="更新来源">更新来源</span><span>GitHub Releases</span></div>
+      <div class="vrow"><span class="k" data-i18n="更新来源">更新来源</span><span data-i18n="Fork GitHub Releases">Fork GitHub Releases</span></div>
       <div class="checkline"><span id="ulastcheck"></span><a href="#" id="uskip" data-i18n="跳过此版本">跳过此版本</a></div>
     </div>
   </div>
@@ -1078,7 +1085,6 @@ const PANEL_EN = {
   " 免费": " FREE",
   "经 ": "via ",
   "合并所有账号 ": "merge all accounts ",
-  "刚刚": "just now",
   " 分钟前": "m ago",
   " 小时前": "h ago",
   " 天前": "d ago",
@@ -1141,6 +1147,31 @@ const PANEL_EN = {
   "拥有此模型的所有账号都已 EXHAUSTED — 在账号恢复前路由会失败。": "All accounts owning this model are EXHAUSTED — routing fails until an account recovers.",
   "只有部分账号拥有这个 entitlement。": "Only some accounts carry this entitlement.",
   "当前版本": "Current version",
+  "当前 Fork 版本": "Installed fork version",
+  "上游源库基线": "Upstream source baseline",
+  "源库最新发布版": "Latest upstream source release",
+  "Fork 最新发布版": "Latest fork release",
+  "正在检查 Fork 更新…": "Checking fork update…",
+  "Fork 检查失败 — 保留当前版本": "Fork check unavailable — keeping current version",
+  "Fork 已是最新版本": "Fork is up to date",
+  "Fork 有新版本可用！": "A new fork release is available!",
+  "源库 — · Fork — · 正在检查…": "Source — · Fork — · checking…",
+  "Fork GitHub Releases": "Fork GitHub Releases",
+  "恢复已由请求验证": "Restoration verified by a request",
+  "等待付费路由验证": "Waiting for a paid-route request to verify",
+  "尚未记录": "not recorded",
+  "刚刚": "just now",
+  "天 ": "d ",
+  "小时前": "h ago",
+  "小时 ": "h ",
+  "分钟前": "m ago",
+  "尚未观测到 429": "No 429 observed yet",
+  "免费模型429 ": "Free-model 429 ",
+  "尚未观测到免费模型429": "No free-model 429 observed",
+  "上游重置 ": "Upstream reset ",
+  "已到上游重置时间，等待请求验证": "Upstream reset time passed; waiting for a request to verify",
+  "上游未提供重置时间": "Upstream did not provide a reset time",
+  "付费模型429 ": "Paid-model 429 ",
   "当前 / 上游版本 — 正在检查…": "Current / Upstream — checking…",
   "当前": "Current",
   "上游": "Upstream",
@@ -1336,22 +1367,38 @@ function quotaClock(iso,now){
   const s=Math.floor(left/1000),d=Math.floor(s/86400),h=Math.floor(s%86400/3600),m=Math.floor(s%3600/60);
   return (d?d+"d ":"")+h+"h "+m+"m "+String(s%60).padStart(2,"0")+"s";
 }
-function quotaStateText(status){
-  return tr({exhausted:"免费额度耗尽",awaiting_verification:"等待请求验证",available:"上次请求成功",unknown:"状态未知"}[status]||"状态未知");
+function quotaElapsed(iso,now){
+  const at=Date.parse(iso||"");
+  if(!isFinite(at))return tr("尚未记录");
+  const mins=Math.max(0,Math.floor((now-at)/60000));
+  if(mins<1)return tr("刚刚");
+  const d=Math.floor(mins/1440),h=Math.floor(mins%1440/60),m=mins%60;
+  if(d)return d+tr("天 ")+h+tr("小时前");
+  if(h)return h+tr("小时 ")+m+tr("分钟前");
+  return m+tr("分钟前");
 }
 function quotaHTML(a){
   const q=a.free_quota;
-  if(!q)return a.region==="global"?'<div class="quota-box">'+tr("状态未知")+"</div>":"";
-  const free=q.status==="exhausted"
-    ?tr("免费额度耗尽 · 预计重置 ")+'<time data-quota-utc="'+esc(q.reset_at)+'" data-quota-kind="free">'+quotaClock(q.reset_at,Date.now())+"</time> · "+esc(q.reset_at)
-    :quotaStateText(q.status);
-  const paid=q.paid_status==="exhausted"
-    ?tr("付费模型额度耗尽 · 预计重置 ")+'<time data-quota-utc="'+esc(q.paid_reset_at)+'" data-quota-kind="paid">'+quotaClock(q.paid_reset_at,Date.now())+"</time> · "+esc(q.paid_reset_at)
-    :(q.paid_status==="awaiting_verification"?tr("付费模型：等待请求验证"):tr("付费模型：状态未知"));
-  return '<div class="quota-box"><div><b>'+esc(tr("DeepSeek 免费额度"))+"</b> · <span>"+free+"</span></div>"+
-    (q.paid_fallback?'<div class="quota-paid">'+tr("最近一次实际选用了付费回退")+"</div>":"")+
-    '<div class="quota-paid"><b>'+esc(tr("付费模型"))+"</b> · "+paid+"</div>"+
-    '<div><small>'+esc(tr("仅依据已记录的上游重置时间；到期后需由真实请求验证，不保证恢复。"))+"</small></div></div>";
+  if(!q)return a.region==="global"?'<div class="quota-line">'+tr("尚未观测到 429")+"</div>":"";
+  const now=Date.now();
+  const free429=q.last_429_at
+    ?tr("免费模型429 ")+`<time data-quota-429-at="${esc(q.last_429_at)}">${quotaElapsed(q.last_429_at,now)}</time>`
+    :tr("尚未观测到免费模型429");
+  let reset="";
+  if(q.status==="exhausted"&&q.reset_at){
+    reset=' · <span class="quota-reset">'+tr("上游重置 ")+`<time data-quota-reset-at="${esc(q.reset_at)}">${quotaClock(q.reset_at,now)}</time></span>`;
+  }else if(q.status==="awaiting_verification"){
+    reset=' · <span class="quota-reset">'+tr("已到上游重置时间，等待请求验证")+"</span>";
+  }else if(q.status==="available"){
+    reset=' · <span>'+tr("恢复已由请求验证")+"</span>";
+  }else if(q.last_429_at&&!q.reset_at){
+    reset=' · <span>'+tr("上游未提供重置时间")+"</span>";
+  }
+  const paid=q.paid_last_429_at
+    ?'<span class="quota-paid">'+tr("付费模型429 ")+`<time data-quota-429-at="${esc(q.paid_last_429_at)}">${quotaElapsed(q.paid_last_429_at,now)}</time>`+
+      (q.paid_status==="exhausted"&&q.paid_reset_at?' · <span class="quota-reset">'+tr("上游重置 ")+`<time data-quota-reset-at="${esc(q.paid_reset_at)}">${quotaClock(q.paid_reset_at,now)}</time></span>`:(q.paid_status==="awaiting_verification"?' · <span>'+tr("等待付费路由验证")+'</span>':(q.paid_status==="available"?' · <span>'+tr("恢复已由请求验证")+'</span>':"")))+"</span>"
+    :"";
+  return '<div class="quota-line"><span>'+free429+reset+"</span>"+paid+"</div>";
 }
 function globalQuotaText(status){
   return tr({all_exhausted:"全部免费账号受限，已启用付费回退",exhausted_disabled:"全部免费账号受限，付费回退未开启",unknown:"部分免费账号额度状态未知"}[status]||"部分免费账号额度状态未知");
@@ -1496,12 +1543,16 @@ function fmtLeft(iso){
 }
 function tickExpiry(){
   if(document.hidden) return;
-  document.querySelectorAll("[data-quota-utc]").forEach(el=>{
-    const at=Date.parse(el.getAttribute("data-quota-utc"));
+  const now=Date.now();
+  document.querySelectorAll("[data-quota-reset-at]").forEach(el=>{
+    const at=Date.parse(el.getAttribute("data-quota-reset-at"));
     if(!isFinite(at)||at<=Date.now()){
       el.textContent=tr("等待请求验证");
-      el.removeAttribute("data-quota-utc");
-    }else el.textContent=quotaClock(el.getAttribute("data-quota-utc"),Date.now());
+      el.removeAttribute("data-quota-reset-at");
+    }else el.textContent=quotaClock(el.getAttribute("data-quota-reset-at"),now);
+  });
+  document.querySelectorAll("[data-quota-429-at]").forEach(el=>{
+    el.textContent=quotaElapsed(el.getAttribute("data-quota-429-at"),now);
   });
   document.querySelectorAll("[data-exp]").forEach(el=>{
     const left=fmtLeft(el.getAttribute("data-exp"));
@@ -1512,7 +1563,7 @@ function tickExpiry(){
 }
 let expiryVisibilityBound = false;
 function syncExpiryTimer(){
-  const needed = (acctView.mode==="table" && acctView.expanded.size>0) || document.querySelectorAll("[data-quota-utc]").length>0;
+  const needed = (acctView.mode==="table" && acctView.expanded.size>0) || document.querySelectorAll("[data-quota-reset-at],[data-quota-429-at]").length>0;
   if(needed && !expiryTimer){
     // Bind the visibility listener lazily so this module has no top-level DOM
     // side effects (it is unit-tested in a bare VM context).
@@ -3209,15 +3260,21 @@ function mmHandleUpdate(v){
   MM.update=Object.assign({},MM.update||{},v||{});
   const d=MM.update, w=document.getElementById("uwidget");
   if(!w)return;
-  const cur=d.current, latest=typeof d.latest==="string"?d.latest:"";
+  const cur=d.current, sourceCur=d.sourceCurrent||String(d.current||"").replace(/-fork\..*$/i,"");
+  const latest=typeof d.latest==="string"?d.latest:"";
+  const forkCur=d.forkCurrent||cur, forkLatest=typeof d.forkLatest==="string"?d.forkLatest:"";
   const skipped=!!d.seen||latest===MM.skipVersion;
   const available=!!d.available&&!!latest&&!d.failed;
-  const notify=available&&!skipped;
+  const forkAvailable=!!d.forkAvailable&&!!forkLatest&&!d.forkFailed;
+  const notify=(available&&!skipped)||forkAvailable;
   const ver=s=>s?("v"+String(s).replace(/^v/,"")):"—";
   w.style.display="block";
-  document.getElementById("ucur").textContent=ver(cur);
+  document.getElementById("ucur").textContent=ver(forkCur);
+  document.getElementById("usourcecur").textContent=ver(sourceCur);
   document.getElementById("ulatest").textContent=ver(latest);
-  document.getElementById("ulabel").textContent=tr("当前")+" "+ver(cur)+" · "+tr("上游")+" "+ver(latest);
+  document.getElementById("uforkcurrent").textContent=ver(forkCur);
+  document.getElementById("uforklatest").textContent=ver(forkLatest);
+  document.getElementById("ulabel").textContent=tr("上游源库基线")+" "+ver(sourceCur)+" · Fork "+ver(forkCur);
   document.getElementById("udot").style.display=notify?"flex":"none";
   document.getElementById("ubtn").classList.toggle("has-update",notify);
   const box=document.getElementById("ustatusbox");
@@ -3227,15 +3284,24 @@ function mmHandleUpdate(v){
   if(d.failed)status=tr("检查失败 — 上游版本尚未确认");
   else if(!latest)status=tr("尚未检查");
   else if(available)status=tr("🡇 有新版本可用！")+(skipped?tr("（已跳过通知）"):"");
-  else if(mmCmpVer(cur,latest)>0)status=tr("本地 / 开发版本领先于上游发布版");
+  else if(mmCmpVer(sourceCur,latest)>0)status=tr("本地 / 开发版本领先于上游发布版");
   else status=tr("已是最新版本");
   document.getElementById("ustatus").textContent=status;
+  const forkBox=document.getElementById("uforkbox");
+  forkBox.classList.toggle("ok",!!forkLatest&&!forkAvailable&&!d.forkFailed);
+  forkBox.classList.toggle("unknown",!forkLatest||!!d.forkFailed);
+  const forkStatus=d.forkFailed?tr("Fork 检查失败 — 保留当前版本"):
+    (!forkLatest?tr("正在检查 Fork 更新…"):
+      (forkAvailable?tr("Fork 有新版本可用！"):tr("Fork 已是最新版本")));
+  document.getElementById("uforkstatus").textContent=forkStatus;
   const notes=d.changelog?[d.changelog]:[];
   document.getElementById("uchangelog").innerHTML=notes.map(n=>mdLite(n)).join("");
   document.getElementById("unotes").style.display=notes.length?"block":"none";
-  const url="https://github.com/zidanefaqih/codebuddy-intl-cpa/releases/"+(latest?("tag/"+encodeURIComponent(ver(latest))):"latest");
+  const forkTag=d.forkReleaseTag||forkLatest;
+  const url="https://github.com/xj-66/codebuddy-intl-cpa/releases/"+(forkTag?("tag/"+encodeURIComponent(ver(forkTag))):"latest");
   const gh=document.getElementById("ugithub");
-  gh.style.display=available?"block":"none";
+  gh.textContent=tr("⬇ 通过 GitHub 更新");
+  gh.style.display=forkAvailable?"block":"none";
   gh.onclick=()=>window.open(url,"_blank","noopener");
   document.getElementById("urelease").onclick=e=>{e.preventDefault();window.open(url,"_blank","noopener");};
   document.getElementById("uskip").style.display=available&&!skipped?"inline":"none";
@@ -3253,7 +3319,7 @@ async function mmCheckUpdate(manual){
     mmHandleUpdate(d);
   }catch(e){
     // Keep the installed/last-known version visible, without claiming up-to-date.
-    mmHandleUpdate({failed:true});
+    mmHandleUpdate({failed:true,forkFailed:true});
   }
 }
 // Skip version: sembunyikan badge sampai versi berikutnya.

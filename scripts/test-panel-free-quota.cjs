@@ -15,19 +15,20 @@ test('countdown uses server UTC and expires to awaiting verification',()=>{
   assert.equal(ctx.quotaClock('2026-10-15T08:00:00Z',now),'等待请求验证');
   assert.equal(ctx.quotaClock('',now),'等待请求验证');
 });
-test('free and paid deadlines render independently, no inferred exhaustion',()=>{
-  const out=ctx.quotaHTML({region:'global',free_quota:{status:'awaiting_verification',reset_at:'2026-10-15T08:00:00Z',paid_status:'exhausted',paid_reset_at:'2026-10-15T10:00:00Z',paid_fallback:false}});
+test('429 age and upstream reset are independent, with no guessed 24-hour window',()=>{
+  const out=ctx.quotaHTML({region:'global',free_quota:{status:'awaiting_verification',reset_at:'2026-10-15T08:00:00Z',last_429_at:'2026-10-14T08:00:00Z',paid_status:'exhausted',paid_reset_at:'2026-10-15T10:00:00Z',paid_last_429_at:'2026-10-14T09:00:00Z',paid_fallback:false}});
   assert.match(out,/等待请求验证/);
-  assert.match(out,/data-quota-kind="paid"/);
-  assert.doesNotMatch(out,/data-quota-kind="free"/);
+  assert.match(out,/免费模型429/);
+  assert.match(out,/data-quota-reset-at=/);
+  assert.match(out,/data-quota-429-at=/);
   assert.doesNotMatch(out,/免费额度耗尽/);
   assert.doesNotMatch(out,/最近一次实际选用了付费回退/);
+  assert.doesNotMatch(out,/24小时/);
+  assert.doesNotMatch(out,/quota-box/);
   const missing=ctx.quotaHTML({region:'global'});
-  assert.match(missing,/状态未知/);
+  assert.match(missing,/尚未观测到 429/);
   assert.doesNotMatch(missing,/额度耗尽/);
   assert.equal(ctx.quotaHTML({region:'cn'}),'');
-  const paid=ctx.quotaHTML({region:'global',free_quota:{status:'unknown',paid_status:'unknown',paid_fallback:true}});
-  assert.match(paid,/最近一次实际选用了付费回退/);
 });
 test('HTML escapes unknown API strings',()=>{
   const out=ctx.quotaHTML({region:'global',free_quota:{status:'<img src=x>',reset_at:'"><script>alert(1)</script>'}});
@@ -41,16 +42,17 @@ test('aggregate distinguishes all limited from unknown or disabled',()=>{
 });
 test('DOM timer runs for quota cards and stops on expired UTC',()=>{
   const timer=html.slice(html.indexOf('let expiryVisibilityBound'),html.indexOf('// Package kind.'));
-  assert.match(timer,/acctView\.mode==="table" && acctView\.expanded\.size>0\) \|\| document\.querySelectorAll\("\[data-quota-utc\]"\)\.length>0/);
+  assert.match(timer,/acctView\.mode==="table" && acctView\.expanded\.size>0\) \|\| document\.querySelectorAll\("\[data-quota-reset-at\],\[data-quota-429-at\]"\)\.length>0/);
   const time=html.slice(html.indexOf('function tickExpiry('),html.indexOf('let expiryVisibilityBound'));
   const realDate=Date;
   vm.runInContext(html.slice(html.indexOf('function fmtLeft('),html.indexOf('function tickExpiry(')),ctx);
-  const el={value:'2026-10-15T08:00:00Z',textContent:'',getAttribute(){return this.value},removeAttribute(){this.value='';},classList:{toggle(){}}};
-  const c={document:{hidden:false,querySelectorAll:()=>[el]},quotaClock:ctx.quotaClock,fmtLeft:ctx.fmtLeft,tr:s=>s,Date:{now:()=>now,parse:realDate.parse}};
-  c.document.querySelectorAll = () => el.value ? [el] : [];
+  const reset={value:'2026-10-15T08:00:00Z',textContent:'',getAttribute(){return this.value},removeAttribute(){this.value='';},classList:{toggle(){}}};
+  const last429={value:'2026-10-15T07:00:00Z',textContent:'',getAttribute(){return this.value},removeAttribute(){this.value='';},classList:{toggle(){}}};
+  const c={document:{hidden:false,querySelectorAll(sel){if(sel.includes('data-quota-reset-at'))return reset.value?[reset]:[];if(sel.includes('data-quota-429-at'))return [last429];return [];}},quotaClock:ctx.quotaClock,quotaElapsed:ctx.quotaElapsed,fmtLeft:ctx.fmtLeft,tr:s=>s,Date:{now:()=>now,parse:realDate.parse}};
   const timerCtx=vm.createContext(c); vm.runInContext(time,timerCtx); timerCtx.tickExpiry();
-  assert.equal(el.textContent,'等待请求验证');
-  assert.equal(el.value,'');
+  assert.equal(reset.textContent,'等待请求验证');
+  assert.equal(reset.value,'');
+  assert.match(last429.textContent,/1小时/);
   assert.doesNotMatch(time,/api\(|fetch\(|setChecked|toggleFreePaid/);
 });
 test('persisted toggle failure reverts and toggle cannot be re-entered',()=>{

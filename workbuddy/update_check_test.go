@@ -40,7 +40,9 @@ func serveRegistry(t *testing.T, status int, body []byte) {
 	t.Cleanup(srv.Close)
 	oldURL := updateRegistryURL
 	updateRegistryURL = srv.URL
-	t.Cleanup(func() { updateRegistryURL = oldURL })
+	oldForkURL := forkUpdateRegistryURL
+	forkUpdateRegistryURL = srv.URL
+	t.Cleanup(func() { updateRegistryURL = oldURL; forkUpdateRegistryURL = oldForkURL })
 }
 
 func freshChecker(t *testing.T) *updateChecker {
@@ -70,6 +72,38 @@ func TestIsNewerVersion(t *testing.T) {
 		if got := isNewerVersion(tc.cand, tc.cur); got != tc.want {
 			t.Errorf("isNewerVersion(%q, %q) = %v, want %v", tc.cand, tc.cur, got, tc.want)
 		}
+	}
+}
+
+func TestSourceVersionForFork(t *testing.T) {
+	for _, tc := range []struct{ in, want string }{
+		{"0.10.0-fork.2", "0.10.0"},
+		{"v0.10.1-fork.3", "0.10.1"},
+		{"0.10.0", "0.10.0"},
+	} {
+		if got := sourceVersionForFork(tc.in); got != tc.want {
+			t.Errorf("sourceVersionForFork(%q) = %q, want %q", tc.in, got, tc.want)
+		}
+	}
+}
+
+func TestUpdateCheckSeparatesUpstreamAndForkVersions(t *testing.T) {
+	serveRegistry(t, http.StatusOK, registryJSON("0.10.1"))
+	fork := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "application/json")
+		_, _ = w.Write(registryJSON("0.10.0-fork.3"))
+	}))
+	t.Cleanup(fork.Close)
+	old := forkUpdateRegistryURL
+	forkUpdateRegistryURL = fork.URL
+	t.Cleanup(func() { forkUpdateRegistryURL = old })
+
+	resp := freshChecker(t).check(true, "0.10.0-fork.2")
+	if resp.SourceCurrent != "0.10.0" || resp.Latest != "0.10.1" || !resp.Available {
+		t.Fatalf("upstream version status: %+v", resp)
+	}
+	if resp.ForkCurrent != "0.10.0-fork.2" || resp.ForkLatest != "0.10.0-fork.3" || !resp.ForkAvailable || resp.ForkFailed {
+		t.Fatalf("fork version status: %+v", resp)
 	}
 }
 
@@ -267,7 +301,9 @@ func serveUpdateEndpoints(t *testing.T, reg []byte, notesStatus int, notesBody [
 	t.Cleanup(srv.Close)
 	oldURL := updateRegistryURL
 	updateRegistryURL = srv.URL + "/registry.json"
-	t.Cleanup(func() { updateRegistryURL = oldURL })
+	oldForkURL := forkUpdateRegistryURL
+	forkUpdateRegistryURL = srv.URL + "/registry.json"
+	t.Cleanup(func() { updateRegistryURL = oldURL; forkUpdateRegistryURL = oldForkURL })
 }
 
 func TestUpdateCheck_ReleaseNotesPreferredOverDescription(t *testing.T) {

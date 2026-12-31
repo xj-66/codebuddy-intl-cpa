@@ -1,6 +1,7 @@
 package main
 
 import (
+	"context"
 	"encoding/json"
 	"io"
 	"net/http"
@@ -76,18 +77,79 @@ func TestQuotaStatusHandlesMissingStateAndAllAccounts(t *testing.T) {
 	}
 }
 
+func Test429ObservationWithoutResetDoesNotAssume24HoursOrEnablePaid(t *testing.T) {
+	useTempStateDir(t)
+	old := freePaidAuto.Load()
+	t.Cleanup(func() { freePaidAuto.Store(old) })
+	freePaidAuto.Store(true)
+	c := &failoverCandidate{AuthID: "auth-a", Auth: &storedAuth{Account: storedAccount{UID: "uid-a"}, Auth: storedTokens{Domain: "https://www.codebuddy.ai"}}, FreeModel: freeFlashModel, RateModel: freeFlashModel}
+	if markFreePaidUnavailable(c, outcomeRateLimited, "ordinary RPM 429", http.StatusTooManyRequests) {
+		t.Fatal("ordinary 429 was treated as a confirmed free-window reset")
+	}
+	state, err := loadState()
+	if err != nil {
+		t.Fatal(err)
+	}
+	rec := state.FreeModelLimits[freeLimitKey(c)]
+	if rec.Free429At.IsZero() || !rec.FreeUntil.IsZero() {
+		t.Fatalf("expected observation time only, got %+v", rec)
+	}
+	if time.Since(rec.Free429At) > time.Minute || rec.Free429At.After(time.Now().Add(time.Second)) {
+		t.Fatalf("429 observation time is wrong: %s", rec.Free429At)
+	}
+	paid := *c
+	paid.RateModel, paid.PaidFallback = paidFlashModel, true
+	if billingCandidateReady(context.Background(), &paid) || allFreeQuotasExhausted([]*failoverCandidate{c}) {
+		t.Fatal("an un-timed 429 was treated as an expired quota and enabled paid fallback")
+	}
+}
+
+func TestResetDeadlineNeedsSuccessfulRequestBeforeShowingRecovered(t *testing.T) {
+	useTempStateDir(t)
+	old := freePaidAuto.Load()
+	t.Cleanup(func() { freePaidAuto.Store(old) })
+	freePaidAuto.Store(true)
+	c := &failoverCandidate{AuthID: "auth-a", Auth: &storedAuth{Account: storedAccount{UID: "uid-a"}, Auth: storedTokens{Domain: "https://www.codebuddy.ai"}}, FreeModel: freeFlashModel, RateModel: freeFlashModel}
+	reset := time.Now().Add(-time.Minute)
+	rememberFreeLimit(c, reset)
+	a := wbAccount{AuthIndex: "auth-a", UID: "uid-a", Domain: "https://www.codebuddy.ai", Region: realmGlobal, FreeEligible: true}
+	state, err := loadState()
+	if err != nil {
+		t.Fatal(err)
+	}
+	q := freeQuotaFor(a, state, time.Now())
+	if q.Status != "awaiting_verification" || q.Last429At == "" || q.ResetAt == "" {
+		t.Fatalf("elapsed reset claimed recovery: %+v", q)
+	}
+	clearFreeLimit(c) // invoked only by a successful free-account attempt
+	state, err = loadState()
+	if err != nil {
+		t.Fatal(err)
+	}
+	q = freeQuotaFor(a, state, time.Now())
+	if q.Status != "available" || q.Last429At == "" || q.ResetAt == "" {
+		t.Fatalf("successful request did not verify restoration: %+v", q)
+	}
+}
+
 func TestQuotaConfigPersistsThroughHostAndRequiresConfirmation(t *testing.T) {
 	old := freePaidAuto.Load()
 	t.Cleanup(func() { freePaidAuto.Store(old) })
 	freePaidAuto.Store(false)
 	applyConfigForTest(t, `{"config":{"free_paid_auto":true}}`)
-	if !freePaidAuto.Load() { t.Fatal("explicit config opt-in was not applied") }
+	if !freePaidAuto.Load() {
+		t.Fatal("explicit config opt-in was not applied")
+	}
 	freePaidAuto.Store(true)
 	oldDo := freePaidConfigDo
 	t.Cleanup(func() { freePaidConfigDo = oldDo })
 	oldFreePaidDo := mmReloadHTTPDo
 	t.Cleanup(func() { mmReloadHTTPDo = oldFreePaidDo })
-	cases := []struct{ status int; body string; good, enabled bool }{
+	cases := []struct {
+		status        int
+		body          string
+		good, enabled bool
+	}{
 		{200, `{"config":{"free_paid_auto":true}}`, true, true},
 		{200, `{}`, false, false},
 		{500, `{"config":{"free_paid_auto":true}}`, false, false},
@@ -99,19 +161,30 @@ func TestQuotaConfigPersistsThroughHostAndRequiresConfirmation(t *testing.T) {
 			}
 			b, _ := io.ReadAll(req.Body)
 			want := `{"config":{"free_paid_auto":false}}`
-			if tc.enabled { want = `{"config":{"free_paid_auto":true}}` }
-			if string(b) != want { t.Fatal(string(b)) }
+			if tc.enabled {
+				want = `{"config":{"free_paid_auto":true}}`
+			}
+			if string(b) != want {
+				t.Fatal(string(b))
+			}
 			return &http.Response{StatusCode: tc.status, Body: io.NopCloser(strings.NewReader(tc.body))}, nil
 		}
 		freePaidAuto.Store(tc.enabled)
-		got, status := handleFreePaidConfig(pluginapi.ManagementRequest{Headers: http.Header{"Authorization": {"Bearer fake-mgmt"}, "X-Management-Key": {"fake-key"}}, Body: []byte(mustJSON(map[string]bool{"enabled":tc.enabled}))})
+		got, status := handleFreePaidConfig(pluginapi.ManagementRequest{Headers: http.Header{"Authorization": {"Bearer fake-mgmt"}, "X-Management-Key": {"fake-key"}}, Body: []byte(mustJSON(map[string]bool{"enabled": tc.enabled}))})
 		if (status == 200) != tc.good || (got["persisted"] == true) != tc.good || freePaidAuto.Load() != tc.enabled {
 			t.Fatalf("response %#v %d: %v", got, status, tc)
 		}
 	}
-	freePaidConfigDo = func(*http.Request) (*http.Response, error) { t.Fatal("missing credentials reached host"); return nil, nil }
-	if _, status := handleFreePaidConfig(pluginapi.ManagementRequest{Body: []byte(`{"enabled":true}`)}); status != 401 { t.Fatal(status) }
-	if _, status := handleFreePaidConfig(pluginapi.ManagementRequest{Body: []byte(`{}`)}); status != 400 { t.Fatal(status) }
+	freePaidConfigDo = func(*http.Request) (*http.Response, error) {
+		t.Fatal("missing credentials reached host")
+		return nil, nil
+	}
+	if _, status := handleFreePaidConfig(pluginapi.ManagementRequest{Body: []byte(`{"enabled":true}`)}); status != 401 {
+		t.Fatal(status)
+	}
+	if _, status := handleFreePaidConfig(pluginapi.ManagementRequest{Body: []byte(`{}`)}); status != 400 {
+		t.Fatal(status)
+	}
 }
 
 func applyConfigForTest(t *testing.T, raw string) {
@@ -137,8 +210,13 @@ func TestFreePaidConfigDefaultOffAndExplicitOptIn(t *testing.T) {
 	t.Cleanup(func() { mmReloadHTTPDo = oldDo })
 	mmReloadHTTPDo = func(*http.Request) (*http.Response, error) { t.Fatal("config parse made a request"); return nil, nil }
 	applyConfigForTest(t, `{"config":{"free_paid_auto":true}}`)
-	if !freePaidAuto.Load() { t.Fatal("config map opt-in failed") }
-	for _, tc := range []struct{ raw string; want bool }{
+	if !freePaidAuto.Load() {
+		t.Fatal("config map opt-in failed")
+	}
+	for _, tc := range []struct {
+		raw  string
+		want bool
+	}{
 		{`{}`, false}, {`{"config":{}}`, false}, {`{"config":{"free_paid_auto":false}}`, false},
 		{`{"config":{"free_paid_auto":true}}`, true}, {`{"config_yaml":"free_paid_auto: true"}`, true},
 		{`{"config_yaml":"free_paid_auto: false"}`, false},
@@ -150,23 +228,33 @@ func TestFreePaidConfigDefaultOffAndExplicitOptIn(t *testing.T) {
 		}
 	}
 	applyConfigForTest(t, ``)
-	if freePaidAuto.Load() { t.Fatal("missing config enabled paid fallback") }
+	if freePaidAuto.Load() {
+		t.Fatal("missing config enabled paid fallback")
+	}
 }
 
 func TestQuotaConfigReadEndpointDoesNotWriteOrFetch(t *testing.T) {
 	useTempStateDir(t)
 	raw := mustJSON(map[string]any{"realm": map[string]any{}, "free_model_limits": map[string]any{"global:uid-a:deepseek-v4.1-flash": map[string]any{"free_until": "2026-10-15T09:00:00Z"}}})
-	if err := atomicWriteFile(wbStatePath(), []byte(raw)); err != nil { t.Fatal(err) }
+	if err := atomicWriteFile(wbStatePath(), []byte(raw)); err != nil {
+		t.Fatal(err)
+	}
 	oldDo := freePaidConfigDo
 	t.Cleanup(func() { freePaidConfigDo = oldDo })
 	freePaidConfigDo = func(*http.Request) (*http.Response, error) { t.Fatal("status read contacted host"); return nil, nil }
-	a := wbAccount{AuthIndex: "auth-a", UID: "uid-a", Region: realmGlobal, FreeEligible: true, Domain:"https://www.codebuddy.ai"}
+	a := wbAccount{AuthIndex: "auth-a", UID: "uid-a", Region: realmGlobal, FreeEligible: true, Domain: "https://www.codebuddy.ai"}
 	st, err := loadState()
-	if err != nil { t.Fatal(err) }
+	if err != nil {
+		t.Fatal(err)
+	}
 	q := freeQuotaFor(a, st, time.Date(2026, 10, 15, 8, 0, 0, 0, time.UTC))
 	before, err := json.Marshal(st)
-	if err != nil { t.Fatal(err) }
-	if q.ResetAt != "2026-10-15T09:00:00Z" || string(before) == "" { t.Fatal(q) }
+	if err != nil {
+		t.Fatal(err)
+	}
+	if q.ResetAt != "2026-10-15T09:00:00Z" || string(before) == "" {
+		t.Fatal(q)
+	}
 }
 
 func TestQuotaSelectionWritesEvidenceOnlyWhenPaidSelected(t *testing.T) {
@@ -176,16 +264,26 @@ func TestQuotaSelectionWritesEvidenceOnlyWhenPaidSelected(t *testing.T) {
 	freePaidAuto.Store(true)
 	body := []byte(`{"model":"deepseek-v4.1-flash","messages":[]}`)
 	c := &failoverCandidate{AuthID: "a", Auth: &storedAuth{Account: storedAccount{UID: "u"}, Auth: storedTokens{Domain: "https://www.codebuddy.ai"}}, FreeModel: freeFlashModel, RateModel: paidFlashModel, PaidFallback: true}
-	if got := billingAttemptBody(body, c); !strings.Contains(string(got), `"model":"deepseek-v4.1-flash-sg"`) { t.Fatal(string(got)) }
+	if got := billingAttemptBody(body, c); !strings.Contains(string(got), `"model":"deepseek-v4.1-flash-sg"`) {
+		t.Fatal(string(got))
+	}
 	st, err := loadState()
-	if err != nil || st.FreePaidUse == nil || st.FreePaidUse.Account != "global:u" { t.Fatalf("selection evidence: %+v %v", st.FreePaidUse, err) }
+	if err != nil || st.FreePaidUse == nil || st.FreePaidUse.Account != "global:u" {
+		t.Fatalf("selection evidence: %+v %v", st.FreePaidUse, err)
+	}
 	c.PaidFallback = false
 	c.RateModel = freeFlashModel
-	if got := billingAttemptBody(body, c); string(got) != string(body) { t.Fatal(string(got)) }
+	if got := billingAttemptBody(body, c); string(got) != string(body) {
+		t.Fatal(string(got))
+	}
 	st2, err := loadState()
-	if err != nil || st2.FreePaidUse == nil || !st2.FreePaidUse.At.Equal(st.FreePaidUse.At) { t.Fatal("free request altered last paid selection") }
+	if err != nil || st2.FreePaidUse == nil || !st2.FreePaidUse.At.Equal(st.FreePaidUse.At) {
+		t.Fatal("free request altered last paid selection")
+	}
 	state, _ := loadState()
 	state.FreePaidUse = &freePaidUse{Account: "global:u", At: time.Now()}
 	a := wbAccount{Region: realmGlobal, UID: "u", FreeEligible: true}
-	if !freeQuotaFor(a, state, time.Now()).Fallback { t.Fatal("persisted paid selection was lost") }
+	if !freeQuotaFor(a, state, time.Now()).Fallback {
+		t.Fatal("persisted paid selection was lost")
+	}
 }

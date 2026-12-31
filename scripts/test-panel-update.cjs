@@ -32,7 +32,7 @@ function panel() {
     tr: s => s, fmtAgo: s => s,
     esc: s => String(s).replaceAll('<', '&lt;').replaceAll('>', '&gt;'),
     getKey: () => 'test-only-key',
-    api: async p => { calls.push(p); return { current: '0.9.6', latest: '0.9.7', available: true, checkedAt: '2026-10-13T00:00:00Z', seen: false }; },
+    api: async p => { calls.push(p); return { current: '0.9.6-fork.1', sourceCurrent:'0.9.6', latest: '0.9.7', available: true, forkCurrent:'0.9.6-fork.1', forkLatest:'0.9.6-fork.2', forkReleaseTag:'v0.9.6-fork.2', forkAvailable:true, checkedAt: '2026-10-13T00:00:00Z', seen: false }; },
     mmToast: () => {}, window: { open: (...args) => calls.push(args) }
   };
   vm.createContext(ctx); vm.runInContext(code, ctx);
@@ -40,15 +40,19 @@ function panel() {
 }
 test('actual flat API payload renders both versions, notification, time and release link', () => {
   const { ctx, el, calls } = panel();
-  ctx.mmHandleUpdate({ current: '0.9.6', latest: '0.9.7', available: true, checkedAt: 'now', changelog: '<script>bad</script>', seen: false });
-  assert.equal(el('ucur').textContent, 'v0.9.6');
+  ctx.mmHandleUpdate({ current: '0.9.6-fork.1', sourceCurrent:'0.9.6', latest: '0.9.7', available: true, forkCurrent:'0.9.6-fork.1', forkLatest:'0.9.6-fork.2', forkReleaseTag:'v0.9.6-fork.2', forkAvailable:true, checkedAt: 'now', changelog: '<script>bad</script>', seen: false });
+  assert.equal(el('ucur').textContent, 'v0.9.6-fork.1');
+  assert.equal(el('usourcecur').textContent, 'v0.9.6');
   assert.equal(el('ulatest').textContent, 'v0.9.7');
-  assert.match(el('ulabel').textContent, /v0.9.6.*v0.9.7/);
+  assert.equal(el('uforkcurrent').textContent, 'v0.9.6-fork.1');
+  assert.equal(el('uforklatest').textContent, 'v0.9.6-fork.2');
+  assert.match(el('ulabel').textContent, /v0.9.6.*Fork v0.9.6-fork.1/);
   assert.equal(el('udot').style.display, 'flex');
+  assert.equal(el('ugithub').style.display, 'block');
   assert.match(el('ulastcheck').textContent, /now/);
   assert.doesNotMatch(el('uchangelog').innerHTML, /<script>/);
   el('ugithub').onclick();
-  assert.equal(calls[0][0], 'https://github.com/zidanefaqih/codebuddy-intl-cpa/releases/tag/v0.9.7');
+  assert.equal(calls[0][0], 'https://github.com/xj-66/codebuddy-intl-cpa/releases/tag/v0.9.6-fork.2');
 });
 test('equal, older, skipped and failed checks never hide version widget or claim an update', () => {
   for (const payload of [

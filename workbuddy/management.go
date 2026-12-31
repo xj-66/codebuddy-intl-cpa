@@ -166,7 +166,7 @@ func managementRegistration() managementRegistrationResponse {
 			{Method: http.MethodPost, Path: base + "/models/config", Description: "Save realm-wide Model Manager settings (body: {realm, scope:all, auth, state{...}}). Returns host live-reload status; per-account overrides are retired."},
 			{Method: http.MethodPost, Path: base + "/models/refresh", Description: "Re-fetch the upstream model catalog for every account in the realm (body: {realm}). Cheap console GETs, no chat credits."},
 			{Method: http.MethodPost, Path: base + "/models/test", Description: "Live-test one model against the upstream with the selected account (body: {realm, auth, model}). Returns status, served model, tokens, credit."},
-			{Method: http.MethodGet, Path: base + "/update/check", Description: "Plugin update status vs the GitHub release registry (query: refresh=1, seen=<ver>). Silent fail."},
+			{Method: http.MethodGet, Path: base + "/update/check", Description: "Separate source baseline/update and fork release/update status (query: refresh=1, seen=<source-version>). Silent fail."},
 			{Method: http.MethodPost, Path: base + "/oauth/region", Description: "Choose which realm issues the OAuth login URL (body: {region: \"intl\"|\"cn\"}; empty body reads the current value). Intl issues on www.codebuddy.ai (stays on .ai), CN on copilot.tencent.com."},
 		},
 		Resources: []resourceRoute{

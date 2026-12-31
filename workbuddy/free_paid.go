@@ -57,8 +57,12 @@ func configBool(cfg map[string]any, key string, fallback bool) bool {
 }
 
 type freeModelLimit struct {
-	FreeUntil time.Time `json:"free_until"`
-	PaidUntil time.Time `json:"paid_until,omitempty"`
+	FreeUntil      time.Time `json:"free_until"`
+	PaidUntil      time.Time `json:"paid_until,omitempty"`
+	Free429At      time.Time `json:"free_429_at,omitempty"`
+	Paid429At      time.Time `json:"paid_429_at,omitempty"`
+	FreeVerifiedAt time.Time `json:"free_verified_at,omitempty"`
+	PaidVerifiedAt time.Time `json:"paid_verified_at,omitempty"`
 }
 
 func cloneFreeModelLimits(in map[string]freeModelLimit) map[string]freeModelLimit {
@@ -104,13 +108,20 @@ func rememberFreeLimit(c *failoverCandidate, until time.Time) {
 			st.FreeModelLimits = map[string]freeModelLimit{}
 		}
 		rec := st.FreeModelLimits[freeLimitKey(c)]
-	if c.PaidFallback {
-		if until.After(rec.PaidUntil) {
-			rec.PaidUntil = until
-		}
-		st.FreePaidUse = &freePaidUse{Account: accountGateKey(c), At: time.Now().UTC()}
-		} else if until.After(rec.FreeUntil) {
-			rec.FreeUntil = until
+		now := time.Now().UTC()
+		if c.PaidFallback {
+			if until.After(rec.PaidUntil) {
+				rec.PaidUntil = until
+			}
+			rec.Paid429At = now
+			rec.PaidVerifiedAt = time.Time{}
+			st.FreePaidUse = &freePaidUse{Account: accountGateKey(c), At: time.Now().UTC()}
+		} else {
+			if until.After(rec.FreeUntil) {
+				rec.FreeUntil = until
+			}
+			rec.Free429At = now
+			rec.FreeVerifiedAt = time.Time{}
 		}
 		st.FreeModelLimits[freeLimitKey(c)] = rec
 		return nil
@@ -121,25 +132,30 @@ func rememberFreeLimit(c *failoverCandidate, until time.Time) {
 }
 
 func clearFreeLimit(c *failoverCandidate) {
-	if c.FreeModel == "" || c.PaidFallback || !freePaidAuto.Load() {
+	if c.FreeModel == "" {
 		return
 	}
-	rec, err := freeLimitFor(c)
-	if err != nil || rec.FreeUntil.After(time.Now()) || (rec.FreeUntil.IsZero() && rec.PaidUntil.IsZero()) {
+	_, err := freeLimitFor(c)
+	if err != nil {
 		return
 	}
 	_ = mutateState(func(st *wbStateFile) error {
 		key := freeLimitKey(c)
 		current := st.FreeModelLimits[key]
-		if current.FreeUntil.After(time.Now()) {
+		now := time.Now().UTC()
+		if c.PaidFallback {
+			if current.Paid429At.IsZero() || current.PaidUntil.After(now) {
+				return nil
+			}
+			current.PaidVerifiedAt = now
+			st.FreeModelLimits[key] = current
 			return nil
 		}
-		if current.PaidUntil.After(time.Now()) {
-			current.FreeUntil = time.Time{}
-			st.FreeModelLimits[key] = current
-		} else {
-			delete(st.FreeModelLimits, key)
+		if current.Free429At.IsZero() || current.FreeUntil.After(now) {
+			return nil
 		}
+		current.FreeVerifiedAt = now
+		st.FreeModelLimits[key] = current
 		return nil
 	})
 }
@@ -147,7 +163,9 @@ func clearFreeLimit(c *failoverCandidate) {
 // Build from enabled physical accounts, before model cooldown filtering, so
 // an account's free-window cooldown cannot hide its available paid counterpart.
 func buildFreePaidPool(routedID string, storage []byte) (*failoverPool, []byte, error) {
-	if !freePaidAuto.Load() { return nil, nil, fmt.Errorf("free-paid fallback is disabled") }
+	if !freePaidAuto.Load() {
+		return nil, nil, fmt.Errorf("free-paid fallback is disabled")
+	}
 	var routed *storedAuth
 	if len(storage) > 0 {
 		routed, _ = parseStored(storage)
@@ -194,7 +212,9 @@ func buildFreePaidPool(routedID string, storage []byte) (*failoverPool, []byte, 
 	// window remains awaiting verification until a real request confirms it.
 	for _, c := range accounts {
 		rec, err := freeLimitFor(c)
-		if err != nil || rec.FreeUntil.IsZero() || !rec.FreeUntil.After(time.Now()) { return nil, nil, fmt.Errorf("unconfirmed free window") }
+		if err != nil || rec.FreeUntil.IsZero() || !rec.FreeUntil.After(time.Now()) {
+			return nil, nil, fmt.Errorf("unconfirmed free window")
+		}
 	}
 	if len(accounts) == 0 {
 		return nil, nil, fmt.Errorf("no enabled Global account for %s", freeFlashModel)
@@ -365,7 +385,9 @@ func billingAttemptBody(body []byte, c *failoverCandidate) []byte {
 // A refusal to use credits must not be reported as a paid request in flight.
 func rememberFreePaidSelection(c *failoverCandidate) {
 	_ = mutateState(func(st *wbStateFile) error {
-		if !freePaidAuto.Load() { return nil }
+		if !freePaidAuto.Load() {
+			return nil
+		}
 		st.FreePaidUse = &freePaidUse{Account: accountGateKey(c), At: time.Now().UTC()}
 		return nil
 	})
@@ -449,8 +471,9 @@ func markFreePaidUnavailable(c *failoverCandidate, outcome attemptOutcome, body 
 		return false
 	}
 	if outcome == outcomeRateLimited {
-		if until := confirmedFreeLimit(status, body); !until.IsZero() {
-			rememberFreeLimit(c, until)
+		until := confirmedFreeLimit(status, body)
+		rememberFreeLimit(c, until)
+		if !until.IsZero() {
 			guardLogf("free-paid: auth=%s model=%s limited_until=%s", traceSafeID(c.AuthID), c.RateModel, until.UTC().Format(time.RFC3339))
 			return true
 		}

@@ -15,15 +15,17 @@ type freeQuotaStatus struct {
 	AccountKey string `json:"-"`
 	Status     string `json:"status"` // unknown | exhausted | awaiting_verification | available
 	ResetAt    string `json:"reset_at,omitempty"`
+	Last429At  string `json:"last_429_at,omitempty"`
 	PaidUntil  string `json:"paid_reset_at,omitempty"`
 	PaidStatus string `json:"paid_status"` // independent of the free window
+	Paid429At  string `json:"paid_last_429_at,omitempty"`
 	Fallback   bool   `json:"paid_fallback"`
 	Global     string `json:"global_status"`
 }
 
 type freePaidUse struct {
-	Account string `json:"account"`
-	At time.Time `json:"at"`
+	Account string    `json:"account"`
+	At      time.Time `json:"at"`
 }
 
 func quotaWindow(until, now time.Time) (string, string) {
@@ -43,20 +45,38 @@ func freeQuotaFor(a wbAccount, state wbStateFile, now time.Time) *freeQuotaStatu
 	}
 	q := &freeQuotaStatus{Status: "unknown", PaidStatus: "unknown", Global: "unknown"}
 	domain := a.Domain
-	if domain == "" { domain = "https://www.codebuddy.ai" }
+	if domain == "" {
+		domain = "https://www.codebuddy.ai"
+	}
 	auth := &storedAuth{Account: storedAccount{UID: a.UID}, Auth: storedTokens{Domain: domain}}
 	key := accountGateKey(&failoverCandidate{AuthID: a.AuthIndex, Auth: auth})
-	if a.UID == "" { key = a.AuthIndex }
+	if a.UID == "" {
+		key = a.AuthIndex
+	}
 	q.AccountKey = key
 	rec, found := state.FreeModelLimits[key+":"+freeFlashModel]
 	if found {
 		q.Status, q.ResetAt = quotaWindow(rec.FreeUntil, now)
 		q.PaidStatus, q.PaidUntil = quotaWindow(rec.PaidUntil, now)
+		if !rec.Free429At.IsZero() && rec.FreeVerifiedAt.After(rec.Free429At) && (rec.FreeUntil.IsZero() || !rec.FreeUntil.After(now)) {
+			q.Status = "available"
+		}
+		if !rec.Paid429At.IsZero() && rec.PaidVerifiedAt.After(rec.Paid429At) && (rec.PaidUntil.IsZero() || !rec.PaidUntil.After(now)) {
+			q.PaidStatus = "available"
+		}
+		if !rec.Free429At.IsZero() {
+			q.Last429At = rec.Free429At.UTC().Format(time.RFC3339Nano)
+		}
+		if !rec.Paid429At.IsZero() {
+			q.Paid429At = rec.Paid429At.UTC().Format(time.RFC3339Nano)
+		}
 	}
 	// Only routing's recorded paid selection can claim a recent paid request.
 	// A reset timestamp or enabled switch is not evidence of a selected model.
 	q.Fallback = a.PaidFallbackActive || (state.FreePaidUse != nil && state.FreePaidUse.Account == key && !state.FreePaidUse.At.IsZero() && now.Sub(state.FreePaidUse.At) >= 0 && now.Sub(state.FreePaidUse.At) < time.Minute)
-	if !a.FreeEligible { q.Status, q.ResetAt = "unknown", "" }
+	if !a.FreeEligible {
+		q.Status, q.ResetAt = "unknown", ""
+	}
 	return q
 }
 

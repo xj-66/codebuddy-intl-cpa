@@ -1,7 +1,8 @@
 // update_check.go implements the "new version available" checker for the
-// panel badge (PLAN-0907 decision 12). On GET /update/check (wired by W1d into
-// handleManagement) it compares plugins[0].version from the GitHub release
-// registry against the build version, caching the result for 6 hours.
+// panel badge. On GET /update/check it compares the upstream source release
+// against the source version encoded in the build tag and checks the fork's
+// release registry against the installed fork build. Both results share a
+// six-hour cache but retain separate status fields.
 //
 // Hard requirements (PLAN-0907 brief W1c):
 //   - Fetch the release-attached registry
@@ -38,6 +39,11 @@ import (
 // it at an httptest server.
 var updateRegistryURL = "https://github.com/zidanefaqih/codebuddy-intl-cpa/releases/latest/download/registry.json"
 
+// forkUpdateRegistryURL tracks releases from the fork independently of the
+// upstream source project. Its release-attached registry is static and does
+// not require GitHub's rate-limited Releases API.
+var forkUpdateRegistryURL = "https://github.com/xj-66/codebuddy-intl-cpa/releases/latest/download/registry.json"
+
 const (
 	updateCacheTTL         = 6 * time.Hour
 	updateFetchTimeout     = 10 * time.Second
@@ -69,16 +75,22 @@ type updatePluginMeta struct {
 	Repository  string `json:"repository,omitempty"`
 }
 
-// updateCheckResponse is the GET /update/check contract (PLAN-0907).
-// W2's panel popover renders: current, latest, changelog (description),
-// available badge; skip button posts nothing — it just records seenVersion.
+// updateCheckResponse is the GET /update/check contract. The panel shows the
+// upstream source baseline/latest separately from installed/latest fork tags.
+// The skip marker applies only to upstream source releases.
 type updateCheckResponse struct {
-	Current   string `json:"current"`
-	Latest    string `json:"latest"`
-	Available bool   `json:"available"`
-	CheckedAt string `json:"checkedAt"` // RFC3339; empty when never checked
-	Changelog string `json:"changelog,omitempty"`
-	Seen      bool   `json:"seen"` // latest == seenVersion (user pressed "Skip")
+	Current        string `json:"current"`
+	SourceCurrent  string `json:"sourceCurrent"`
+	Latest         string `json:"latest"`
+	Available      bool   `json:"available"`
+	ForkCurrent    string `json:"forkCurrent"`
+	ForkLatest     string `json:"forkLatest"`
+	ForkReleaseTag string `json:"forkReleaseTag,omitempty"`
+	ForkAvailable  bool   `json:"forkAvailable"`
+	ForkFailed     bool   `json:"forkFailed,omitempty"`
+	CheckedAt      string `json:"checkedAt"` // RFC3339; empty when never checked
+	Changelog      string `json:"changelog,omitempty"`
+	Seen           bool   `json:"seen"` // latest == seenVersion (user pressed "Skip")
 	// Failed is true when the last fetch attempt could not complete (offline,
 	// GitHub down, bad JSON). Silent-fail contract: still HTTP 200, still
 	// available:false — the panel just hides the badge.
@@ -126,36 +138,64 @@ func (u *updateChecker) check(force bool, current string) updateCheckResponse {
 	if !force && u.cached != nil && time.Since(u.cachedAt) < updateCacheTTL {
 		resp := *u.cached
 		resp.Current = current
+		resp.SourceCurrent = sourceVersionForFork(current)
+		resp.ForkCurrent = current
+		resp.Available = resp.Latest != "" && isNewerVersion(resp.Latest, resp.SourceCurrent)
+		resp.ForkAvailable = resp.ForkLatest != "" && !resp.ForkFailed && isNewerVersion(resp.ForkLatest, current)
 		resp.Seen = resp.Latest != "" && resp.Latest == u.persistedSeen()
 		return resp
 	}
 
 	latest, tag, changelog, err := fetchUpdateRegistry()
+	forkLatest, forkTag, _, forkErr := fetchForkUpdateRegistry()
 	now := time.Now()
+	sourceCurrent := sourceVersionForFork(current)
 	if err != nil {
 		// Silent fail (PLAN-0907 decision 12): never error out the panel.
 		// Serve the last good cached copy if we have one, else current-only.
 		if u.cached != nil {
 			resp := *u.cached
 			resp.Current = current
+			resp.SourceCurrent = sourceCurrent
+			resp.ForkCurrent = current
+			if forkErr == nil {
+				resp.ForkLatest = forkLatest
+				resp.ForkReleaseTag = forkTag
+				resp.ForkAvailable = isNewerVersion(forkLatest, current)
+				resp.ForkFailed = false
+			} else {
+				resp.ForkFailed = true
+			}
 			resp.Failed = true
 			resp.Seen = resp.Latest != "" && resp.Latest == u.persistedSeen()
 			return resp
 		}
 		return updateCheckResponse{
-			Current:   current,
-			CheckedAt: now.UTC().Format(time.RFC3339),
-			Failed:    true,
+			Current:        current,
+			SourceCurrent:  sourceCurrent,
+			ForkCurrent:    current,
+			ForkLatest:     forkLatest,
+			ForkReleaseTag: forkTag,
+			ForkAvailable:  forkErr == nil && isNewerVersion(forkLatest, current),
+			ForkFailed:     forkErr != nil,
+			CheckedAt:      now.UTC().Format(time.RFC3339),
+			Failed:         true,
 		}
 	}
 
 	u.checkedAt = now
 	resp := updateCheckResponse{
-		Current:   current,
-		Latest:    latest,
-		Available: isNewerVersion(latest, current),
-		CheckedAt: now.UTC().Format(time.RFC3339),
-		Changelog: changelog,
+		Current:        current,
+		SourceCurrent:  sourceCurrent,
+		Latest:         latest,
+		Available:      isNewerVersion(latest, sourceCurrent),
+		ForkCurrent:    current,
+		ForkLatest:     forkLatest,
+		ForkReleaseTag: forkTag,
+		ForkAvailable:  forkErr == nil && isNewerVersion(forkLatest, current),
+		ForkFailed:     forkErr != nil,
+		CheckedAt:      now.UTC().Format(time.RFC3339),
+		Changelog:      changelog,
 	}
 	// PLAN-0908 backlog #1: prefer the release-attached CHANGELOG section
 	// (release-notes.md asset) over the registry's static description. The
@@ -193,10 +233,18 @@ func (u *updateChecker) persistedSeen() string {
 // fetchUpdateRegistry downloads and parses the release registry. It returns
 // (version, release_tag, description/changelog, error).
 func fetchUpdateRegistry() (string, string, string, error) {
+	return fetchUpdateRegistryURL(updateRegistryURL)
+}
+
+func fetchForkUpdateRegistry() (string, string, string, error) {
+	return fetchUpdateRegistryURL(forkUpdateRegistryURL)
+}
+
+func fetchUpdateRegistryURL(registryURL string) (string, string, string, error) {
 	ctx, cancel := context.WithTimeout(context.Background(), updateFetchTimeout)
 	defer cancel()
 
-	req, err := http.NewRequestWithContext(ctx, http.MethodGet, updateRegistryURL, nil)
+	req, err := http.NewRequestWithContext(ctx, http.MethodGet, registryURL, nil)
 	if err != nil {
 		return "", "", "", err
 	}
@@ -233,6 +281,16 @@ func fetchUpdateRegistry() (string, string, string, error) {
 		return strings.TrimSpace(p.Version), p.ReleaseTag, p.Description, nil
 	}
 	return "", "", "", errors.New("registry.json: no plugin version found")
+}
+
+// sourceVersionForFork returns the upstream version encoded in a fork build
+// tag such as 0.10.0-fork.2. Builds without a fork suffix are their own source.
+func sourceVersionForFork(current string) string {
+	v := strings.TrimSpace(strings.TrimPrefix(current, "v"))
+	if i := strings.Index(strings.ToLower(v), "-fork."); i > 0 {
+		return v[:i]
+	}
+	return v
 }
 
 // updateNotesURL derives the release-notes asset URL sitting next to the
