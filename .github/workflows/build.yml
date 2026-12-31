@@ -12,9 +12,7 @@
 name: Build
 
 on:
-  pull_request:
   push:
-    branches: [main, dev]
     tags: ["v*", "workbuddy-v*"]
   workflow_dispatch:
     inputs:
@@ -58,8 +56,8 @@ jobs:
 
   build:
     name: workbuddy ${{ matrix.goos }}/${{ matrix.goarch }}
-    # Pushes to main/dev and PRs need validation, not a second 6-platform
-    # artifact build. Release tags and manual builds still compile every target.
+    # This workflow runs only for a release tag or explicit manual dispatch.
+    # A release is one workflow run containing tests, platform builds and publish.
     if: >-
       github.event_name == 'workflow_dispatch' ||
       startsWith(github.ref, 'refs/tags/workbuddy-v') ||
@@ -177,10 +175,6 @@ jobs:
 
   build-cross:
     name: workbuddy ${{ matrix.target }} (go-cross)
-    if: >-
-      github.event_name == 'workflow_dispatch' ||
-      startsWith(github.ref, 'refs/tags/workbuddy-v') ||
-      startsWith(github.ref, 'refs/tags/v')
     needs: test
     runs-on: ubuntu-24.04
     strategy:
