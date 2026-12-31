@@ -56,18 +56,14 @@ jobs:
 
   build:
     name: workbuddy ${{ matrix.goos }}/${{ matrix.goarch }}
-    # This workflow runs only for a release tag or explicit manual dispatch.
-    # A release is one workflow run containing tests, platform builds and publish.
+    # One release-tag event launches one workflow. Keep its build matrix on
+    # Linux/Windows runners so an unavailable macOS queue cannot stall release.
     if: >-
       github.event_name == 'workflow_dispatch' ||
       startsWith(github.ref, 'refs/tags/workbuddy-v') ||
       startsWith(github.ref, 'refs/tags/v')
     needs: test
     runs-on: ${{ matrix.runner }}
-    # Darwin/arm64 is useful but has a much less reliable runner queue. Its
-    # failure must not block a release that still contains the required Linux
-    # amd64 artifact and the other required platform packages.
-    continue-on-error: ${{ matrix.goos == 'darwin' && matrix.goarch == 'arm64' }}
     strategy:
       fail-fast: false
       matrix:
@@ -80,14 +76,6 @@ jobs:
             goarch: arm64
             runner: ubuntu-24.04-arm
             ext: so
-          - goos: darwin
-            goarch: amd64
-            runner: macos-15-intel
-            ext: dylib
-          - goos: darwin
-            goarch: arm64
-            runner: macos-15
-            ext: dylib
           - goos: windows
             goarch: amd64
             runner: windows-2025
@@ -270,7 +258,6 @@ jobs:
       startsWith(github.ref, 'refs/tags/workbuddy-v') ||
       startsWith(github.ref, 'refs/tags/v')) &&
       needs.test.result == 'success' &&
-      (needs.build.result == 'success' || needs.build.result == 'cancelled' || needs.build.result == 'failure') &&
       needs.build-cross.result == 'success'
     needs:
       - test
@@ -320,10 +307,7 @@ jobs:
             (cd out && sha256sum *.zip > checksums.txt)
           fi
           cat out/checksums.txt
-          # Linux amd64, Linux arm64, Darwin amd64 and both Windows targets are
-          # release requirements. Darwin/arm64 is optional because its runner
-          # may be cancelled while the other platform artifacts are complete.
-          for t in linux_amd64 linux_arm64 darwin_amd64 windows_amd64 windows_arm64; do
+          for t in linux_amd64 linux_arm64 windows_amd64 windows_arm64; do
             test -f "out/workbuddy_${VERSION}_${t}.zip" || { echo "missing workbuddy_${VERSION}_${t}.zip"; exit 1; }
           done
 
@@ -413,8 +397,6 @@ jobs:
           |---|---|
           | \`workbuddy_${VERSION}_linux_amd64.zip\` | \`workbuddy.so\` |
           | \`workbuddy_${VERSION}_linux_arm64.zip\` | \`workbuddy.so\` |
-          | \`workbuddy_${VERSION}_darwin_amd64.zip\` | \`workbuddy.dylib\` |
-          | \`workbuddy_${VERSION}_darwin_arm64.zip\` | Optional; included when the macOS ARM runner completes |
           | \`workbuddy_${VERSION}_windows_amd64.zip\` | \`workbuddy.dll\` |
           | \`workbuddy_${VERSION}_windows_arm64.zip\` | \`workbuddy.dll\` |
           | \`checksums.txt\` | SHA-256 of the zips |
@@ -434,9 +416,9 @@ jobs:
           EOF
           )
           if gh release view "${TAG}" --repo "${GITHUB_REPOSITORY}" >/dev/null 2>&1; then
-            gh release upload "${TAG}" out/*.zip out/checksums.txt out/registry.json out/release-notes.md --clobber --repo "${GITHUB_REPOSITORY}"
+            gh release upload "${TAG}" out/*.zip out/checksums.txt out/registry.json --clobber --repo "${GITHUB_REPOSITORY}"
           else
-            gh release create "${TAG}" out/*.zip out/checksums.txt out/registry.json out/release-notes.md \
+            gh release create "${TAG}" out/*.zip out/checksums.txt out/registry.json \
               --repo "${GITHUB_REPOSITORY}" \
               --title "CodeBuddy Intl CPA v${VERSION}" \
               --notes "${NOTES}"

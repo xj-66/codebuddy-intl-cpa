@@ -234,7 +234,7 @@ cp workbuddy.so /path/to/cliproxyapi/plugins/
 | | |
 | --- | --- |
 | 最低宿主版本 | CLIProxyAPI 7.2.30（编译所用 SDK）；已在 7.2.145 及当前宿主版本上验证 |
-| 构建目标 | linux/amd64、linux/arm64、darwin/amd64、darwin/arm64、windows/amd64、windows/arm64 |
+| CI发行包目标 | linux/amd64、linux/arm64、windows/amd64、windows/arm64（macOS可从源码单独构建） |
 | 插件标识 | `workbuddy` |
 | Go | 1.26 |
 
