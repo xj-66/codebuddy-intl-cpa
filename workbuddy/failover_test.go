@@ -104,22 +104,40 @@ func TestMarkCooldown_PastResetFallsBackToDefaultWindow(t *testing.T) {
 func stubAuthSources(t *testing.T, files []pluginapi.HostAuthFileEntry, creds map[string]*storedAuth) {
 	t.Helper()
 	prevList, prevGet := authListSource, authGetSource
-	rawJSON := make(map[string]json.RawMessage, len(creds))
+	// Keep the RPC wire shape faithful to the host, while returning each
+	// fixture value as given to authGetSource. Some tests deliberately use
+	// tokenless credentials; parseStored would reject those.
+	wireJSON := make(map[string]json.RawMessage, len(creds))
 	for idx, sa := range creds {
-		raw, err := json.Marshal(map[string]any{
-			"type": providerName, "auth": sa.Auth, "account": sa.Account,
-		})
+		if sa == nil {
+			continue
+		}
+		wire := struct {
+			Type    string        `json:"type"`
+			Auth    storedTokens  `json:"auth"`
+			Account storedAccount `json:"account"`
+		}{
+			Type:    providerName,
+			Auth:    sa.Auth,
+			Account: sa.Account,
+		}
+		// hostAuthGet requires a nonempty accessToken; never send a real one.
+		if wire.Auth.AccessToken == "" {
+			wire.Auth.AccessToken = "test-fixture-token"
+		}
+		raw, err := json.Marshal(wire)
 		if err != nil {
 			t.Fatal(err)
 		}
-		rawJSON[idx] = raw
+		wireJSON[idx] = raw
 	}
 	authListSource = func() ([]pluginapi.HostAuthFileEntry, error) { return files, nil }
 	authGetSource = func(idx string) (*storedAuth, error) {
-		if _, ok := creds[idx]; ok {
-			// Match hostAuthGet's fresh decode: neither read mutates or leaks
-			// synthetic rawJSON into other tests using the same fixture.
-			return parseStored(rawJSON[idx])
+		if sa, ok := creds[idx]; ok {
+			if sa == nil {
+				return nil, errors.New("nil test credential")
+			}
+			return sa, nil
 		}
 		return nil, errors.New("no cred")
 	}
@@ -137,11 +155,16 @@ func stubAuthSources(t *testing.T, files []pluginapi.HostAuthFileEntry, creds ma
 			if err := json.Unmarshal(raw, &req); err != nil {
 				return nil, err
 			}
-			value, ok := rawJSON[req.AuthIndex]
+			value, ok := wireJSON[req.AuthIndex]
 			if !ok {
 				return nil, errors.New("no cred")
 			}
-			return okEnvelope(map[string]any{"auth_index": req.AuthIndex, "json": value})
+			// Marshal the raw auth document as an object. Wrapping the
+			// RawMessage in map[string]any turns it into a JSON string.
+			return okEnvelope(struct {
+				AuthIndex string          `json:"auth_index"`
+				JSON      json.RawMessage `json:"json"`
+			}{AuthIndex: req.AuthIndex, JSON: value})
 		}
 		return okEnvelope(rpcHostAuthListResponse{Files: files})
 	}
