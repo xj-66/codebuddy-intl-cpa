@@ -58,6 +58,12 @@ jobs:
 
   build:
     name: workbuddy ${{ matrix.goos }}/${{ matrix.goarch }}
+    # Pushes to main/dev and PRs need validation, not a second 6-platform
+    # artifact build. Release tags and manual builds still compile every target.
+    if: >-
+      github.event_name == 'workflow_dispatch' ||
+      startsWith(github.ref, 'refs/tags/workbuddy-v') ||
+      startsWith(github.ref, 'refs/tags/v')
     needs: test
     runs-on: ${{ matrix.runner }}
     strategy:
@@ -167,6 +173,10 @@ jobs:
 
   build-cross:
     name: workbuddy ${{ matrix.target }} (go-cross)
+    if: >-
+      github.event_name == 'workflow_dispatch' ||
+      startsWith(github.ref, 'refs/tags/workbuddy-v') ||
+      startsWith(github.ref, 'refs/tags/v')
     needs: test
     runs-on: ubuntu-24.04
     strategy:
