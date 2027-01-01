@@ -815,11 +815,19 @@ func loadStateLocked() (*wbStateFile, error) {
 	}
 	state := emptyStateFile()
 	raw, err := os.ReadFile(path)
-	legacyPath := filepath.Join(wbDataDir(), mmLegacyStateFileName)
+	legacyPaths := legacyStateFilePaths(mmLegacyStateFileName)
 	fromLegacy := false
 	if os.IsNotExist(err) {
-		raw, err = os.ReadFile(legacyPath)
-		fromLegacy = err == nil
+		for _, legacyPath := range legacyPaths {
+			raw, err = os.ReadFile(legacyPath)
+			if err == nil {
+				fromLegacy = true
+				break
+			}
+			if !os.IsNotExist(err) {
+				break
+			}
+		}
 	}
 	switch {
 	case err == nil:
@@ -843,9 +851,7 @@ func loadStateLocked() (*wbStateFile, error) {
 					return nil, fmt.Errorf("cannot migrate model settings: %w", writeErr)
 				}
 			}
-			if archiveErr := archiveLegacyStateFile(legacyPath); archiveErr != nil && !os.IsNotExist(archiveErr) {
-				guardLogf("model-manager: keeping legacy state file %s: %v", filepath.Base(legacyPath), archiveErr)
-			}
+			archiveLegacyStateFiles(legacyPaths)
 		}
 	case os.IsNotExist(err):
 		// First run: defaults, nothing to persist yet.

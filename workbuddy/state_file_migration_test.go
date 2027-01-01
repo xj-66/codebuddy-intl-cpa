@@ -2,6 +2,7 @@ package main
 
 import (
 	"encoding/json"
+	"errors"
 	"os"
 	"path/filepath"
 	"testing"
@@ -132,5 +133,72 @@ func TestAuthDataDirIgnoresStateFilesReportedAsCredentials(t *testing.T) {
 	}
 	if got := authDataDirFromHostFiles(files[:2]); got != "" {
 		t.Fatalf("state-only list produced auth dir %q", got)
+	}
+}
+
+func TestLegacyStateMigrationFindsCPAPathWithDataDirOverride(t *testing.T) {
+	authDir := t.TempDir()
+	legacyDir := filepath.Join(authDir, ".codebuddy_data")
+	if err := os.MkdirAll(legacyDir, 0700); err != nil {
+		t.Fatal(err)
+	}
+	legacyStatePath := filepath.Join(legacyDir, mmLegacyStateFileName)
+	legacyAffinityPath := filepath.Join(legacyDir, legacySessionAffinityFileName)
+	wantState := wbStateFile{ExcludedModels: []string{"legacy-exclusion"}, TrialClaimed: map[string]bool{"legacy-account": true}}
+	rawState, err := json.Marshal(wantState)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(legacyStatePath, rawState, 0600); err != nil {
+		t.Fatal(err)
+	}
+	wantAffinity := persistedSessionStore{Version: 1, Bindings: map[string]persistedSessionBinding{
+		"0123456789abcdef": {Account: "global:uid-legacy", ExpiresAt: time.Now().Add(30 * time.Minute).UTC()},
+	}}
+	rawAffinity, err := json.Marshal(wantAffinity)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(legacyAffinityPath, rawAffinity, 0600); err != nil {
+		t.Fatal(err)
+	}
+
+	stateDir := t.TempDir()
+	t.Setenv("WORKBUDDY_DATA_DIR", stateDir)
+	resetModelsConfigCaches()
+	t.Cleanup(resetModelsConfigCaches)
+	previousHostCall := hostCallFn
+	hostCallFn = func(method string, _ []byte) ([]byte, error) {
+		if method != "host.auth.list" {
+			return nil, errors.New("unexpected host call")
+		}
+		return okEnvelope(rpcHostAuthListResponse{Files: []pluginapi.HostAuthFileEntry{
+			{Name: mmLegacyStateFileName, Path: legacyStatePath},
+			{Name: "workbuddy-legacy-account.json", Path: filepath.Join(authDir, "workbuddy-legacy-account.json")},
+		}})
+	}
+	t.Cleanup(func() { hostCallFn = previousHostCall })
+
+	got, err := loadState()
+	if err != nil {
+		t.Fatalf("loadState from CPA-reported legacy path: %v", err)
+	}
+	if len(got.ExcludedModels) != 1 || got.ExcludedModels[0] != "legacy-exclusion" || !got.TrialClaimed["legacy-account"] {
+		t.Fatalf("migrated model state lost fields: %#v", got)
+	}
+	if _, err := os.Stat(filepath.Join(stateDir, mmStateFileName)); err != nil {
+		t.Fatalf("model state was not written in configured data dir: %v", err)
+	}
+	migrateLegacySessionAffinityFile()
+	if _, err := os.Stat(sessionAffinityPath()); err != nil {
+		t.Fatalf("session affinity was not written in configured data dir: %v", err)
+	}
+	for _, legacy := range []string{legacyStatePath, legacyAffinityPath} {
+		if _, err := os.Stat(legacy); !os.IsNotExist(err) {
+			t.Fatalf("legacy JSON still present at %s: %v", filepath.Base(legacy), err)
+		}
+		if _, err := os.Stat(legacy + ".migrated"); err != nil {
+			t.Fatalf("legacy backup missing for %s: %v", filepath.Base(legacy), err)
+		}
 	}
 }

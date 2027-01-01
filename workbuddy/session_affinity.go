@@ -74,27 +74,32 @@ func sessionAffinityPath() string {
 // flush goroutine. The binding contents stay byte-for-byte identical.
 func migrateLegacySessionAffinityFile() {
 	path := sessionAffinityPath()
-	legacy := filepath.Join(wbDataDir(), legacySessionAffinityFileName)
-	if _, err := os.Stat(legacy); err != nil {
-		return
-	}
+	legacyPaths := legacyStateFilePaths(legacySessionAffinityFileName)
 	if raw, err := os.ReadFile(path); err == nil {
 		var current persistedSessionStore
 		if json.Unmarshal(raw, &current) != nil {
 			guardLogf("session-affinity: canonical state is invalid; leaving legacy JSON backup untouched")
 			return
 		}
-		if err := archiveLegacyStateFile(legacy); err != nil {
-			guardLogf("session-affinity: could not archive legacy state file: %v", err)
-		}
+		archiveLegacyStateFiles(legacyPaths)
 		return
 	} else if !os.IsNotExist(err) {
 		guardLogf("session-affinity: could not inspect canonical state file: %v", err)
 		return
 	}
-	raw, err := os.ReadFile(legacy)
+	var raw []byte
+	var err error
+	for _, legacy := range legacyPaths {
+		raw, err = os.ReadFile(legacy)
+		if err == nil {
+			break
+		}
+		if !os.IsNotExist(err) {
+			guardLogf("session-affinity: could not read legacy state file: %v", err)
+			return
+		}
+	}
 	if err != nil {
-		guardLogf("session-affinity: could not read legacy state file: %v", err)
 		return
 	}
 	var parsed persistedSessionStore
@@ -106,9 +111,7 @@ func migrateLegacySessionAffinityFile() {
 		guardLogf("session-affinity: could not migrate legacy state file: %v", err)
 		return
 	}
-	if err := archiveLegacyStateFile(legacy); err != nil {
-		guardLogf("session-affinity: migration succeeded but legacy backup could not be renamed: %v", err)
-	}
+	archiveLegacyStateFiles(legacyPaths)
 }
 
 // ensureLoadedLocked restores persisted bindings once, dropping expired or
@@ -121,12 +124,20 @@ func (s *sessionBindingStore) ensureLoadedLocked() {
 	s.loaded = true
 	s.flushOnce.Do(func() { go s.flushLoop() })
 	path := sessionAffinityPath()
-	legacyPath := filepath.Join(wbDataDir(), legacySessionAffinityFileName)
+	legacyPaths := legacyStateFilePaths(legacySessionAffinityFileName)
 	raw, err := os.ReadFile(path)
 	fromLegacy := false
 	if os.IsNotExist(err) {
-		raw, err = os.ReadFile(legacyPath)
-		fromLegacy = err == nil
+		for _, legacyPath := range legacyPaths {
+			raw, err = os.ReadFile(legacyPath)
+			if err == nil {
+				fromLegacy = true
+				break
+			}
+			if !os.IsNotExist(err) {
+				break
+			}
+		}
 	}
 	if err != nil {
 		return
@@ -158,11 +169,7 @@ func (s *sessionBindingStore) ensureLoadedLocked() {
 			return
 		}
 	}
-	if _, err := os.Stat(legacyPath); err == nil {
-		if err := archiveLegacyStateFile(legacyPath); err != nil {
-			guardLogf("session-affinity: could not archive legacy state file: %v", err)
-		}
-	}
+	archiveLegacyStateFiles(legacyPaths)
 }
 
 // markDirtyLocked schedules a debounced write. Requests never block on disk I/O.

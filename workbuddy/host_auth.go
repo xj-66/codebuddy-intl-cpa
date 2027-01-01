@@ -26,6 +26,24 @@ type rpcHostAuthGetResponse struct {
 
 // hostAuthList returns all workbuddy credentials known to the host.
 func hostAuthList() ([]pluginapi.HostAuthFileEntry, error) {
+	files, err := hostAuthListAll()
+	if err != nil {
+		return nil, err
+	}
+	// Use a fresh slice so callers cannot mutate the RPC response's backing array.
+	out := make([]pluginapi.HostAuthFileEntry, 0, len(files))
+	for _, f := range files {
+		if isWorkbuddyAuthName(f.Name) {
+			out = append(out, f)
+		}
+	}
+	return out, nil
+}
+
+// hostAuthListAll returns every file the host currently reports. State-file
+// migration uses this unfiltered view because CPA may report plugin state as a
+// generic auth file even though it is intentionally excluded from scheduling.
+func hostAuthListAll() ([]pluginapi.HostAuthFileEntry, error) {
 	raw, err := hostCallFn(pluginabi.MethodHostAuthList, nil)
 	if err != nil {
 		return nil, err
@@ -38,22 +56,7 @@ func hostAuthList() ([]pluginapi.HostAuthFileEntry, error) {
 	if err := json.Unmarshal(result, &resp); err != nil {
 		return nil, fmt.Errorf("%s: decode result: %w", pluginabi.MethodHostAuthList, err)
 	}
-	// Fresh slice — resp.Files[:0] would alias the RPC response's backing
-	// array (P1-3: fragile pattern, safe today but could break if resp is
-	// ever cached/reused).
-	//
-	// Filter by filename, NOT by Type/Provider: many existing auth files on
-	// disk don't carry a "type"/"provider" field (they were written before
-	// that convention). Include the historical bare workbuddy.json too; it is
-	// still a valid single-account credential and must not disappear from
-	// scheduling, keepalive, lifecycle, or the panel.
-	out := make([]pluginapi.HostAuthFileEntry, 0, len(resp.Files))
-	for _, f := range resp.Files {
-		if isWorkbuddyAuthName(f.Name) {
-			out = append(out, f)
-		}
-	}
-	return out, nil
+	return append([]pluginapi.HostAuthFileEntry(nil), resp.Files...), nil
 }
 
 // authIDForIndex returns the core record ID for a runtime auth index. The
