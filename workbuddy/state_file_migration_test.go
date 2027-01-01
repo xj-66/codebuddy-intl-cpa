@@ -91,3 +91,29 @@ func TestSessionAffinityMigratesLegacyJSONAndKeepsBindings(t *testing.T) {
 		t.Fatalf("legacy session backup missing: %v", err)
 	}
 }
+
+func TestSessionAffinityStartupMigrationDoesNotNeedFirstChat(t *testing.T) {
+	dir := t.TempDir()
+	t.Setenv("WORKBUDDY_DATA_DIR", dir)
+	legacyPath := filepath.Join(dir, legacySessionAffinityFileName)
+	want := persistedSessionStore{Version: 1, Bindings: map[string]persistedSessionBinding{
+		"fedcba9876543210": {Account: "global:uid-b", ExpiresAt: time.Now().Add(30 * time.Minute).UTC()},
+	}}
+	raw, err := json.Marshal(want)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(legacyPath, raw, 0600); err != nil {
+		t.Fatal(err)
+	}
+	migrateLegacySessionAffinityFile()
+	if _, err := os.Stat(sessionAffinityPath()); err != nil {
+		t.Fatalf("startup migration did not create .state file: %v", err)
+	}
+	if _, err := os.Stat(legacyPath); !os.IsNotExist(err) {
+		t.Fatalf("startup migration left legacy JSON in auth scan path: %v", err)
+	}
+	if _, err := os.Stat(legacyPath + ".migrated"); err != nil {
+		t.Fatalf("startup migration did not preserve a backup: %v", err)
+	}
+}

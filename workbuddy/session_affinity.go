@@ -69,6 +69,48 @@ func sessionAffinityPath() string {
 	return filepath.Join(wbDataDir(), sessionAffinityFileName)
 }
 
+// migrateLegacySessionAffinityFile moves the old JSON filename out of CPA's
+// credential scan at plugin configuration time, without starting the affinity
+// flush goroutine. The binding contents stay byte-for-byte identical.
+func migrateLegacySessionAffinityFile() {
+	path := sessionAffinityPath()
+	legacy := filepath.Join(wbDataDir(), legacySessionAffinityFileName)
+	if _, err := os.Stat(legacy); err != nil {
+		return
+	}
+	if raw, err := os.ReadFile(path); err == nil {
+		var current persistedSessionStore
+		if json.Unmarshal(raw, &current) != nil {
+			guardLogf("session-affinity: canonical state is invalid; leaving legacy JSON backup untouched")
+			return
+		}
+		if err := archiveLegacyStateFile(legacy); err != nil {
+			guardLogf("session-affinity: could not archive legacy state file: %v", err)
+		}
+		return
+	} else if !os.IsNotExist(err) {
+		guardLogf("session-affinity: could not inspect canonical state file: %v", err)
+		return
+	}
+	raw, err := os.ReadFile(legacy)
+	if err != nil {
+		guardLogf("session-affinity: could not read legacy state file: %v", err)
+		return
+	}
+	var parsed persistedSessionStore
+	if json.Unmarshal(raw, &parsed) != nil {
+		guardLogf("session-affinity: legacy state is invalid; leaving JSON backup untouched")
+		return
+	}
+	if err := atomicWriteFile(path, raw); err != nil {
+		guardLogf("session-affinity: could not migrate legacy state file: %v", err)
+		return
+	}
+	if err := archiveLegacyStateFile(legacy); err != nil {
+		guardLogf("session-affinity: migration succeeded but legacy backup could not be renamed: %v", err)
+	}
+}
+
 // ensureLoadedLocked restores persisted bindings once, dropping expired or
 // malformed entries. A missing or corrupt file is ignored: the next bind
 // rewrites it.

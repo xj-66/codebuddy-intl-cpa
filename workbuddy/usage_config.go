@@ -296,6 +296,12 @@ func configure(raw []byte) {
 	oauthRegion = normalizeOAuthRegion(nextOAuthRegion)
 	oauthRegionMu.Unlock()
 
+	// Migrate plugin state away from .json filenames during configure so CPA's
+	// credential scanner does not list these internal files as "Other" auths.
+	if _, err := loadState(); err != nil {
+		guardLogf("model-manager: state load during config migration failed: %v", err)
+	}
+	migrateLegacySessionAffinityFile()
 	resolveUsageReport(cfgURL, cfgKey)
 	ensureScheduler()
 	if n := mmDropLegacyOverrides(); n > 0 {
