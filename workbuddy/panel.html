@@ -812,6 +812,7 @@ const PANEL_EN = {
   " · 自动状态处理 ": " · lifecycle ",
   " 项": " items",
   "：签到失败": "：check-in failed",
+  "：签到被账号风控限制": "：Check-in blocked by account risk control",
   "：当前签到活动未开启": "：Check-in is not active for this account",
   "可领取专家体验包": "Use Claim Expert Pack instead",
   "：今日已签到": "：Already checked in today",
@@ -849,6 +850,8 @@ const PANEL_EN = {
   "已开启 ✅": "enabled ✅",
   "已关闭 ⏸": "disabled ⏸",
   "设置失败": "Settings failed",
+  "管理接口返回空响应（HTTP ": "Management API returned an empty response (HTTP ",
+  "管理接口返回了无效 JSON（HTTP ": "Management API returned invalid JSON (HTTP ",
   "每日奖励": "Daily bonus ",
   "请先粘贴账号凭据 JSON": "Please paste credential JSON",
   "导入成功": "Import success",
@@ -2187,7 +2190,12 @@ async function api(path, opts={}){
     throw new Error(body.trim()||tr("无权访问（403）"));
   }
   authFailCount=0;
-  return r.json();
+  const body=await r.text();
+  if(!body.trim()){
+    throw new Error(tr("管理接口返回空响应（HTTP ")+r.status+"）");
+  }
+  try{return JSON.parse(body)}
+  catch(_){throw new Error(tr("管理接口返回了无效 JSON（HTTP ")+r.status+"）")}
 }
 async function load(force, btn){
   const g=document.getElementById("grid");
@@ -2263,7 +2271,12 @@ async function load(force, btn){
 }
 function checkinResultToast(res, who){
   const name=res.nickname||who||tr("账号");
-  if(res.error){toast(name+tr("：签到失败"),"err",res.error);return}
+  if(res.error){
+    if(/code=11140\b|request illegal|unusual activity/i.test(String(res.error))){
+      toast(name+tr("：签到被账号风控限制"),"warn",res.error);return;
+    }
+    toast(name+tr("：签到失败"),"err",res.error);return;
+  }
   if(res.reason==="already"||(res.skipped&&/already|已签|今日/.test(String(res.message||"")))){
     toast(name+tr("：今日已签到"),"ok",res.message||"");return;
   }

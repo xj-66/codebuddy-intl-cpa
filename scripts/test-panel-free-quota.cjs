@@ -62,3 +62,9 @@ test('persisted toggle failure reverts and toggle cannot be re-entered',()=>{
   assert.match(code,/await load\(false\)/);
   assert.match(code,/el\.disabled=true/);
 });
+test('empty JSON response becomes a clear error instead of JSON.parse exception',async()=>{
+  const source=html.slice(html.indexOf('async function api('),html.indexOf('async function load('));
+  const c=vm.createContext({API:'/v0/management/plugins/workbuddy',getKey:()=> 'test',authHeaders:()=> ({}),tr:s=>s,showAuth:()=>{},authFailCount:0,authFailUntil:0,fetch:async()=>({status:404,text:async()=>''})});
+  vm.runInContext(source,c);
+  await assert.rejects(c.api('/free-paid/config'),/HTTP 404/);
+});

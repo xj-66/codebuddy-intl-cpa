@@ -187,6 +187,35 @@ func TestQuotaConfigPersistsThroughHostAndRequiresConfirmation(t *testing.T) {
 	}
 }
 
+func TestManagementRegistrationAdvertisesForkManagementRoutes(t *testing.T) {
+	registered := map[string]bool{}
+	for _, route := range managementRegistration().Routes {
+		registered[route.Method+" "+route.Path] = true
+	}
+	for _, route := range []string{
+		"POST /plugins/workbuddy/free-paid/config",
+		"GET /plugins/workbuddy/models/exclusions",
+		"POST /plugins/workbuddy/models/exclusions",
+	} {
+		if !registered[route] {
+			t.Fatalf("management registration omits %s", route)
+		}
+	}
+}
+
+func TestManagementHandleRejectsUnknownForkRouteWithJSON(t *testing.T) {
+	raw, err := handleManagement(mustJSON(pluginapi.ManagementRequest{
+		Method: http.MethodGet,
+		Path:   loadedManagementBasePath() + "/plugins/workbuddy/free-paid/config",
+	}))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(raw) == 0 || raw[0] != '{' {
+		t.Fatalf("unknown route did not return a JSON envelope: %q", raw)
+	}
+}
+
 func applyConfigForTest(t *testing.T, raw string) {
 	t.Helper()
 	// Configure normally probes local management endpoints. Avoid any network
