@@ -125,6 +125,8 @@ button.sec{background:var(--btn-sec);color:var(--fg)}button.sec:hover{background
 .mini i.err{background:var(--err)}
 .daily{white-space:nowrap}
 .daily .dsub{color:var(--mut);font-size:10.5px;margin-top:2px;max-width:190px;overflow:hidden;text-overflow:ellipsis}
+.daily .growth-lit{color:var(--ok);font-weight:600}
+.daily .growth-unlit{color:var(--warn)}
 .quota-line{max-width:290px;margin-top:5px;color:var(--mut);font-size:10.5px;line-height:1.45;white-space:normal;overflow-wrap:anywhere}
 .quota-line .quota-reset{color:var(--warn);font-weight:600}
 .quota-line .quota-paid{display:block;color:var(--mut);margin-top:2px}
@@ -1619,6 +1621,10 @@ function dailyOf(a){
     ? {pill:"pill-done", label:tr("已签到"), sub:sub, rank:0, title:tr("已签到")+" · "+(ci.streak_days||0)+tr(" 天连续")}
     : {pill:"pill-wait", label:tr("未签到"), sub:sub, rank:1, title:tr("未签到")+" · "+(ci.streak_days||0)+tr(" 天连续")};
 }
+function growthOf(a){
+  if(!a||!a.daily)return {label:tr("点亮状态未知"),lit:null};
+  return {label:a.daily.lit?tr("已点亮"):tr("未点亮"),lit:!!a.daily.lit};
+}
 
 function acctFiltered(){
   const q=acctView.q.trim().toLowerCase();
@@ -1684,7 +1690,7 @@ function rowHTML(a){
     <td><span class="badge ${rg}">${(a.region||"cn")==="global"?tr("国际"):tr("国内")}</span> <span class="badge ${esc(String(a.plan||"unknown").toLowerCase())}">${esc(planLabel(a.plan))}</span></td>
     <td class="cap"><span class="dot ${dotCls}"></span><span class="badge conc" data-conc="${esc(a.concurrency_key||a.auth_index)}">${cc.cur}/${a.concurrency_limit==null?"—":esc(String(a.concurrency_limit))}</span></td>
     <td><div class="cred-top"><b>${cr.known?cr.remain:"?"}</b>${cr.known?" / "+cr.size:""}</div>${cr.known?`<div class="mini"><i class="${barCls}" style="width:${pct}%"></i></div>`:""}${quotaHTML(a)}</td>
-    <td class="daily" title="${esc(dy.title||dy.sub||"")}"><div><span class="${dy.pill}">${dy.label}</span></div><div class="dsub">${esc(dy.sub||"")}</div></td>
+    <td class="daily" title="${esc(dy.title||dy.sub||"")}"><div><span class="${dy.pill}">${dy.label}</span></div><div class="dsub">${esc(dy.sub||"")}</div>${rg==="global"?`<div class="dsub growth-${(g=>g.lit===null?"unknown":(g.lit?"lit":"unlit"))(growthOf(a))}">${esc(growthOf(a).label)}</div>`:""}</td>
     <td>${warn?`<span class="badge warn" title="${esc(warnTitle)}">${tr("可能已封禁")}</span> `:""}<span class="badge ${st.cls}">${st.label}</span></td>
     <td class="today-cell">${t.requests?esc(String(t.requests))+tr(" 次")+" · "+fmtCred(t.credit):"<span style=\"color:var(--mut)\">—</span>"}</td>
     <td class="act"><span class="actgrp">${actionHTML}</span></td>

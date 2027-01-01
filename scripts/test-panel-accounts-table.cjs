@@ -89,6 +89,13 @@ test('dailyOf: both realms use check-in, unknown stays unknown', () => {
   assert.equal(unknown.sub, '暂无签到数据');
 });
 
+test('growthOf keeps daily lit independent from check-in and reports unknown separately', () => {
+  const {growthOf}=ctx;
+  assert.equal(growthOf({region:'global',daily:{lit:true},checkin:{today_checked_in:false}}).label,'已点亮');
+  assert.equal(growthOf({region:'global',daily:{lit:false},checkin:{today_checked_in:true}}).label,'未点亮');
+  assert.equal(growthOf({region:'global',checkin:{today_checked_in:true}}).label,'点亮状态未知');
+});
+
 test('dailyOf ranks put checked in first and unknown last (sort order)', () => {
   const {dailyOf} = ctx;
   const ranks = [
