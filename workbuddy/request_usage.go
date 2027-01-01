@@ -88,21 +88,46 @@ func usageLogDir() string {
 		return d
 	}
 	if files, err := hostAuthList(); err == nil {
-		for _, f := range files {
-			p := strings.TrimSpace(f.Path)
-			if p == "" {
-				continue
-			}
-			dir := filepath.Dir(p)
-			if dir != "" && dir != "." && dir != string(filepath.Separator) {
-				return dir
-			}
+		if dir := authDataDirFromHostFiles(files); dir != "" {
+			return dir
 		}
 	}
 	if home := os.Getenv("HOME"); home != "" {
 		return home
 	}
 	return os.TempDir()
+}
+
+// authDataDirFromHostFiles finds a real credential directory, ignoring
+// WorkBuddy's own state JSON entries. Some CPA builds list nested .json files
+// as generic credentials, and their .codebuddy_data parent must never become
+// the base of another nested .codebuddy_data directory.
+func authDataDirFromHostFiles(files []pluginapi.HostAuthFileEntry) string {
+	for _, f := range files {
+		p := strings.TrimSpace(f.Path)
+		if p == "" || isWorkbuddyStatePath(p) {
+			continue
+		}
+		dir := filepath.Dir(p)
+		if dir != "" && dir != "." && dir != string(filepath.Separator) {
+			return dir
+		}
+	}
+	return ""
+}
+
+func isWorkbuddyStatePath(path string) bool {
+	clean := filepath.Clean(strings.TrimSpace(path))
+	base := filepath.Base(clean)
+	if strings.EqualFold(base, mmLegacyStateFileName) || strings.EqualFold(base, legacySessionAffinityFileName) {
+		return true
+	}
+	for _, part := range strings.Split(filepath.ToSlash(clean), "/") {
+		if strings.EqualFold(part, ".codebuddy_data") {
+			return true
+		}
+	}
+	return false
 }
 
 // ensureLogDir locates (and lazily creates) the persistent log dir.

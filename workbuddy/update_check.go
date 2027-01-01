@@ -360,15 +360,8 @@ func updateStateDir() string {
 		return d
 	}
 	if files, err := hostAuthList(); err == nil {
-		for _, f := range files {
-			p := strings.TrimSpace(f.Path)
-			if p == "" {
-				continue
-			}
-			dir := filepath.Dir(p)
-			if dir != "" && dir != "." && dir != string(filepath.Separator) {
-				return dir
-			}
+		if dir := authDataDirFromHostFiles(files); dir != "" {
+			return dir
 		}
 	}
 	if home := os.Getenv("HOME"); home != "" {

@@ -226,13 +226,7 @@ func peerAuthDir() string {
 	if err != nil {
 		return ""
 	}
-	for _, f := range files {
-		p := strings.TrimSpace(f.Path)
-		if p != "" {
-			return filepath.Dir(p)
-		}
-	}
-	return ""
+	return authDataDirFromHostFiles(files)
 }
 
 // syncAuthNote writes note without changing disabled state.

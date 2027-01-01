@@ -6,6 +6,8 @@ import (
 	"path/filepath"
 	"testing"
 	"time"
+
+	"github.com/router-for-me/CLIProxyAPI/v7/sdk/pluginapi"
 )
 
 func TestWorkbuddyStateMigratesLegacyJSONAndKeepsBackup(t *testing.T) {
@@ -115,5 +117,20 @@ func TestSessionAffinityStartupMigrationDoesNotNeedFirstChat(t *testing.T) {
 	}
 	if _, err := os.Stat(legacyPath + ".migrated"); err != nil {
 		t.Fatalf("startup migration did not preserve a backup: %v", err)
+	}
+}
+
+func TestAuthDataDirIgnoresStateFilesReportedAsCredentials(t *testing.T) {
+	authDir := filepath.Join(string(filepath.Separator), "root", ".cli-proxy-api")
+	files := []pluginapi.HostAuthFileEntry{
+		{Path: filepath.Join(authDir, ".codebuddy_data", legacySessionAffinityFileName)},
+		{Path: filepath.Join(authDir, ".codebuddy_data", mmLegacyStateFileName)},
+		{Path: filepath.Join(authDir, "real-account.json")},
+	}
+	if got := authDataDirFromHostFiles(files); got != authDir {
+		t.Fatalf("authDataDirFromHostFiles() = %q, want %q", got, authDir)
+	}
+	if got := authDataDirFromHostFiles(files[:2]); got != "" {
+		t.Fatalf("state-only list produced auth dir %q", got)
 	}
 }
