@@ -62,6 +62,29 @@ test('persisted toggle failure reverts and toggle cannot be re-entered',()=>{
   assert.match(code,/await load\(false\)/);
   assert.match(code,/el\.disabled=true/);
 });
+test('successful toggle keeps the persisted value after a stale dashboard refresh',async()=>{
+  const code=html.slice(html.indexOf('async function toggleFreePaid('),html.indexOf('async function setRegion('));
+  let enabled=true;
+  const messages=[];
+  const el={checked:false,disabled:false};
+  const c=vm.createContext({
+    api:async()=>({enabled,persisted:true}),
+    load:async()=>{el.checked=!enabled;},
+    toast:(...args)=>messages.push(args),
+    tr:s=>s
+  });
+  vm.runInContext(code,c);
+  await c.toggleFreePaid(true,el);
+  assert.equal(el.checked,true);
+  assert.equal(el.disabled,false);
+  assert.equal(messages.at(-1)[0],'付费回退已开启');
+  enabled=false;
+  el.checked=true;
+  await c.toggleFreePaid(false,el);
+  assert.equal(el.checked,false);
+  assert.equal(el.disabled,false);
+  assert.equal(messages.at(-1)[0],'付费回退已关闭');
+});
 test('empty JSON response becomes a clear error instead of JSON.parse exception',async()=>{
   const source=html.slice(html.indexOf('async function api('),html.indexOf('async function load('));
   const c=vm.createContext({API:'/v0/management/plugins/workbuddy',getKey:()=> 'test',authHeaders:()=> ({}),tr:s=>s,showAuth:()=>{},authFailCount:0,authFailUntil:0,fetch:async()=>({status:404,text:async()=>''})});

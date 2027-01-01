@@ -10,6 +10,7 @@
       "release_tag": "v0.10.0-fork.11",
       "repository": "https://github.com/xj-66/codebuddy-intl-cpa",
       "homepage": "https://github.com/xj-66/codebuddy-intl-cpa/releases/tag/v0.10.0-fork.11",
+      "logo": "https://raw.githubusercontent.com/xj-66/codebuddy-intl-cpa/main/logo.png",
       "license": "MIT",
       "install": {
         "type": "direct",

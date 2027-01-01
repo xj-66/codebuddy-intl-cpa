@@ -161,8 +161,11 @@ func handleFreePaidConfig(req pluginapi.ManagementRequest) (map[string]any, int)
 	if err := json.Unmarshal(raw, &ack); err != nil || ack.Status != "ok" {
 		return map[string]any{"error": "host did not confirm the saved setting"}, http.StatusBadGateway
 	}
-	// This endpoint changes the persisted host configuration only. The host's
-	// reload callback is responsible for adopting it into the routing policy.
+	// Adopt the acknowledged value locally before returning. CPA's config reload
+	// callback is asynchronous, so an immediate dashboard refresh could otherwise
+	// report the previous value and uncheck the panel toggle after a successful
+	// save. The later host reload applies the same persisted value again.
+	applyFreePaidConfig(map[string]any{"free_paid_auto": *body.Enabled})
 	return map[string]any{"enabled": *body.Enabled, "persisted": true}, http.StatusOK
 }
 

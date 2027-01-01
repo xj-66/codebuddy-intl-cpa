@@ -169,9 +169,14 @@ func TestQuotaConfigPersistsThroughHostAndRequiresConfirmation(t *testing.T) {
 			}
 			return &http.Response{StatusCode: tc.status, Body: io.NopCloser(strings.NewReader(tc.body))}, nil
 		}
-		freePaidAuto.Store(tc.enabled)
+		starting := !tc.enabled
+		freePaidAuto.Store(starting)
 		got, status := handleFreePaidConfig(pluginapi.ManagementRequest{Headers: http.Header{"Authorization": {"Bearer fake-mgmt"}, "X-Management-Key": {"fake-key"}}, Body: []byte(mustJSON(map[string]bool{"enabled": tc.enabled}))})
-		if (status == 200) != tc.good || (got["persisted"] == true) != tc.good || freePaidAuto.Load() != tc.enabled {
+		wantLive := starting
+		if tc.good {
+			wantLive = tc.enabled
+		}
+		if (status == 200) != tc.good || (got["persisted"] == true) != tc.good || freePaidAuto.Load() != wantLive {
 			t.Fatalf("response %#v %d: %v", got, status, tc)
 		}
 	}

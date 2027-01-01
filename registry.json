@@ -10,7 +10,7 @@
       "release_tag": "v0.10.0",
       "repository": "https://github.com/zidanefaqih/codebuddy-intl-cpa",
       "homepage": "https://github.com/zidanefaqih/codebuddy-intl-cpa",
-      "logo": "https://raw.githubusercontent.com/zidanefaqih/codebuddy-intl-cpa/main/logo.png",
+      "logo": "https://raw.githubusercontent.com/xj-66/codebuddy-intl-cpa/main/logo.png",
       "license": "MIT",
       "install": {
         "type": "github-release"

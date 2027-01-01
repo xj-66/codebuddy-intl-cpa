@@ -2412,8 +2412,12 @@ async function toggleFreePaid(on,el){
   try{
     const d=await api("/free-paid/config",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({enabled:on})});
     if(d.error||!d.persisted)throw new Error(d.error||tr("宿主未确认保存"));
-    toast(tr("付费回退")+(d.enabled?tr("已开启"):tr("已关闭")),"ok");
+    const enabled=!!d.enabled;
     await load(false);
+    // The persisted acknowledgement is authoritative. A dashboard request can
+    // race CPA's asynchronous config reload and briefly return the old value.
+    el.checked=enabled;
+    toast(tr("付费回退")+(d.enabled?tr("已开启"):tr("已关闭")),"ok");
   }catch(e){
     toast(tr("设置失败"),"err",e.message||String(e));
     await load(false);
