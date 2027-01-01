@@ -152,12 +152,13 @@ func handleFreePaidConfig(req pluginapi.ManagementRequest) (map[string]any, int)
 	if resp.StatusCode < 200 || resp.StatusCode >= 300 || err != nil {
 		return map[string]any{"error": "host did not save plugin configuration"}, http.StatusBadGateway
 	}
-	// The host acknowledges the actual saved config. Require an explicit match
-	// instead of treating any 2xx (or a reload acknowledgement) as persisted.
-	var saved struct {
-		Config map[string]any `json:"config"`
+	// CPA PATCH /config acknowledges persistence with {"status":"ok"} rather
+	// than echoing the full config. Accept that acknowledgement only after a
+	// successful 2xx save; never infer success from a transport error or 4xx.
+	var ack struct {
+		Status string `json:"status"`
 	}
-	if err := json.Unmarshal(raw, &saved); err != nil || saved.Config == nil || configBool(saved.Config, "free_paid_auto", false) != *body.Enabled {
+	if err := json.Unmarshal(raw, &ack); err != nil || ack.Status != "ok" {
 		return map[string]any{"error": "host did not confirm the saved setting"}, http.StatusBadGateway
 	}
 	// This endpoint changes the persisted host configuration only. The host's

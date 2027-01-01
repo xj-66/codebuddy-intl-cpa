@@ -150,7 +150,7 @@ func TestQuotaConfigPersistsThroughHostAndRequiresConfirmation(t *testing.T) {
 		body          string
 		good, enabled bool
 	}{
-		{200, `{"config":{"free_paid_auto":true}}`, true, true},
+		{200, `{"status":"ok"}`, true, true},
 		{200, `{}`, false, false},
 		{500, `{"config":{"free_paid_auto":true}}`, false, false},
 	}
