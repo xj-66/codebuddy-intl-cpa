@@ -386,7 +386,7 @@ func updateReadSeenVersion() string {
 		return v
 	}
 	for _, dir := range []string{wbDataDir(), updateStateDir()} {
-		for _, name := range []string{mmStateFileName, updateFallbackFileName} {
+		for _, name := range []string{mmStateFileName, mmLegacyStateFileName, updateFallbackFileName} {
 			path := filepath.Join(dir, name)
 			if path == wbStatePath() {
 				continue

@@ -4,7 +4,7 @@ Cache tracing is **off by default**. Turn it on either way:
 
 - the Usage card's **Hash tracing** toggle (`GET`/`POST /cachetrace/config`),
   which applies immediately to new requests and is persisted as `cache_trace`
-  in `workbuddy-state.json`; an explicit choice wins over the environment
+  in `workbuddy-state.state`; an explicit choice wins over the environment
   default and survives plugin restarts; or
 - `WB_CACHE_TRACE=1` in the plugin's environment, the deployment-level default
   used when no panel choice was made yet.

@@ -140,7 +140,9 @@ keep sending to an account that was just rejected with 429. The panel shows the 
 slot is free, moves to a free peer when that account is busy, and keeps the replacement so
 the prompt cache is not bounced back. The affinity key is a digest of client credential +
 stable conversation identity + model + realm. Bindings are capped, expire after an hour,
-and persist to `session-affinity.json` so a restart does not move a conversation.
+and persist to `session-affinity.state` so a restart does not move a conversation.
+The old `session-affinity.json` is migrated on first load and archived as a
+`.migrated` backup.
 
 Routing is always per session: **there is no panel-selected active account**, because one
 global choice leaked across conversations and forced a prompt-cache re-write on models that
@@ -171,7 +173,7 @@ hit bills ~0.05 credit instead of ~0.62.
 For diagnosing transient prompt-cache misses the plugin can additionally record
 **content-free request hashes** and the actual outgoing conversation id. That is
 **off by default** — set `WB_CACHE_TRACE=1` in the plugin's environment, or flip
-**Hash tracing** on the Usage card (persisted in `workbuddy-state.json`, wins over
+**Hash tracing** on the Usage card (persisted in `workbuddy-state.state`, wins over
 the env default), to collect
 it, because the fingerprints otherwise dominate the accounting log (measured at
 99.4% of each line) and slow the usage view down. See
@@ -358,7 +360,7 @@ Platform layout also works: `plugins/linux/amd64/workbuddy.so`.
 
 | Variable | Effect |
 | --- | --- |
-| `WORKBUDDY_DATA_DIR` | Where `workbuddy-state.json`, `session-affinity.json` and the usage logs live. Defaults to `.codebuddy_data` under the auth dir. |
+| `WORKBUDDY_DATA_DIR` | Where `workbuddy-state.state`, `session-affinity.state` and the usage logs live. Defaults to `.codebuddy_data` under the auth dir. Legacy `.json` state files are migrated and archived as `.migrated` backups. |
 | `WB_CACHE_TRACE` | `1`/`true`/`yes`/`on` records content-free request fingerprints for prompt-cache investigations. **Off by default** — the Usage card's **Hash tracing** toggle overrides this and persists across restarts. See [cache tracing](workbuddy/docs/cache-tracing.md). |
 | `WB_MANAGEMENT_KEY` | Fallback management key when the config does not set one. |
 | `WB_SELF_URL` | Base URL the plugin uses to trigger a host model-registry reload after Save. |

@@ -101,7 +101,7 @@ func cacheTraceEnvDefault() bool {
 }
 
 // applyCacheTracePreference resolves the effective switch. An explicit panel
-// choice persisted in workbuddy-state.json wins over the environment default,
+// choice persisted in workbuddy-state.state wins over the environment default,
 // so a toggle flipped from the Usage card survives plugin restarts. Called from
 // configure() on every register/reconfigure.
 func applyCacheTracePreference() {
@@ -128,7 +128,7 @@ func handleCacheTraceStatus() map[string]any {
 }
 
 // handleCacheTraceConfig flips tracing at runtime and persists the choice in
-// workbuddy-state.json (POST /cachetrace/config, body {"enabled": bool}). The
+// workbuddy-state.state (POST /cachetrace/config, body {"enabled": bool}). The
 // flip applies to new requests immediately; rows already written keep whatever
 // they had. Unlike the scheduler toggles, a restart does not silently turn the
 // setting back off — this is a debugging session the user started on purpose.

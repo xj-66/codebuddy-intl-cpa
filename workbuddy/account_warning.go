@@ -9,7 +9,7 @@
 // that account fails.
 //
 // A warning is recorded when the code is first seen, persisted in
-// workbuddy-state.json so it survives restarts (the failover cooldown is
+// workbuddy-state.state so it survives restarts (the failover cooldown is
 // process-local), and parks the account on a long cooldown so routing stops
 // selecting it. The operator clears it once the account was checked upstream or
 // replaced.

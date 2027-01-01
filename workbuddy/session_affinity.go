@@ -29,7 +29,8 @@ const maxSessionBindings = 4096
 // conversation to another account: on gpt-6-sol and gpt-6.1-sol a cross-account
 // move re-writes the whole prompt cache (~20 credits for a 75K-token prefix).
 // The file holds only session-key digests and physical account identities.
-const sessionAffinityFileName = "session-affinity.json"
+const sessionAffinityFileName = "session-affinity.state"
+const legacySessionAffinityFileName = "session-affinity.json"
 const sessionAffinityFlushInterval = 5 * time.Second
 
 type sessionBinding struct {
@@ -61,8 +62,9 @@ type sessionBindingStore struct {
 
 var chatSessions = sessionBindingStore{entries: make(map[string]sessionBinding)}
 
-// sessionAffinityPath resolves the persistent binding file next to the other
-// plugin state (workbuddy-state.json, request-usage.jsonl).
+// sessionAffinityPath resolves the persistent binding file next to other
+// plugin state. The .state suffix keeps CPA's .json auth-file scanner from
+// presenting this internal file as an account credential.
 func sessionAffinityPath() string {
 	return filepath.Join(wbDataDir(), sessionAffinityFileName)
 }
@@ -76,7 +78,14 @@ func (s *sessionBindingStore) ensureLoadedLocked() {
 	}
 	s.loaded = true
 	s.flushOnce.Do(func() { go s.flushLoop() })
-	raw, err := os.ReadFile(sessionAffinityPath())
+	path := sessionAffinityPath()
+	legacyPath := filepath.Join(wbDataDir(), legacySessionAffinityFileName)
+	raw, err := os.ReadFile(path)
+	fromLegacy := false
+	if os.IsNotExist(err) {
+		raw, err = os.ReadFile(legacyPath)
+		fromLegacy = err == nil
+	}
 	if err != nil {
 		return
 	}
@@ -94,6 +103,23 @@ func (s *sessionBindingStore) ensureLoadedLocked() {
 		}
 		s.version++
 		s.entries[key] = sessionBinding{account: entry.Account, version: s.version, expires: entry.ExpiresAt}
+	}
+	if fromLegacy {
+		migrated := persistedSessionStore{Version: 1, Bindings: make(map[string]persistedSessionBinding, len(s.entries))}
+		for key, entry := range s.entries {
+			migrated.Bindings[key] = persistedSessionBinding{Account: entry.account, ExpiresAt: entry.expires}
+		}
+		out, err := json.MarshalIndent(migrated, "", "  ")
+		if err != nil || atomicWriteFile(path, append(out, '\n')) != nil {
+			s.dirty = true
+			guardLogf("session-affinity: legacy migration failed; keeping JSON backup")
+			return
+		}
+	}
+	if _, err := os.Stat(legacyPath); err == nil {
+		if err := archiveLegacyStateFile(legacyPath); err != nil {
+			guardLogf("session-affinity: could not archive legacy state file: %v", err)
+		}
 	}
 }
 
@@ -135,6 +161,8 @@ func (s *sessionBindingStore) flush() {
 		s.mu.Lock()
 		s.dirty = true
 		s.mu.Unlock()
+	} else if err := archiveLegacyStateFile(filepath.Join(wbDataDir(), legacySessionAffinityFileName)); err != nil && !os.IsNotExist(err) {
+		guardLogf("session-affinity: could not archive legacy state file: %v", err)
 	}
 }
 

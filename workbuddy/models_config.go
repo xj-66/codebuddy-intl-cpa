@@ -9,7 +9,8 @@
 //     ∪ /v3/config, with the WorkBuddy client UA. The context window is the
 //     *max* supported length (contextWindow.supportedLengths[-1]), never
 //     contextWindow.defaultLength (decision 6 in PLAN-0907).
-//  3. The plugin state file workbuddy-state.json (atomic save) with the
+//  3. The plugin state file workbuddy-state.state (atomic save; migrates the
+//     legacy workbuddy-state.json on first load) with the
 //     default → realm → per-account layering resolved by effectiveSettings.
 //  4. The GET/POST /models/config management endpoint (+ ?reset=1).
 //
@@ -44,9 +45,10 @@ const (
 	// (CB-024, PRICING-model-multiplier, 2026-10-13).
 	workBuddyUA = "WorkBuddy/2.63.2 WorkBuddy AI/2.63.2 CLI/2.63.2"
 
-	mmStateFileName = "workbuddy-state.json"
-	mmFetchTimeout  = 20 * time.Second
-	mmFetchTTL      = 5 * time.Minute
+	mmStateFileName       = "workbuddy-state.state"
+	mmLegacyStateFileName = "workbuddy-state.json"
+	mmFetchTimeout        = 20 * time.Second
+	mmFetchTTL            = 5 * time.Minute
 )
 
 // -----------------------------------------------------------------------------
@@ -636,7 +638,7 @@ func invalidateUpstreamModels(authID string) {
 }
 
 // -----------------------------------------------------------------------------
-// State file (workbuddy-state.json)
+// State file (workbuddy-state.state; legacy JSON is migrated on first load)
 // -----------------------------------------------------------------------------
 
 // mmCustomModel is a user-added model (panel "custom" section).
@@ -673,7 +675,8 @@ type mmUpdateState struct {
 	SeenVersion string `json:"seenVersion"`
 }
 
-// wbStateFile is the on-disk shape of workbuddy-state.json (frozen contract).
+// wbStateFile is the on-disk shape of workbuddy-state.state (JSON content, but
+// not a .json file so CPA does not expose it as an auth credential).
 // The former per-account layer ("authOverride") was removed on 13 Okt; files
 // that still carry it are cleaned by mmDropLegacyOverrides at configure time.
 type wbStateFile struct {
@@ -767,7 +770,7 @@ func wbDataDir() string {
 	return filepath.Join(base, ".codebuddy_data")
 }
 
-// wbStatePath returns the path of workbuddy-state.json.
+// wbStatePath returns the path of workbuddy-state.state.
 func wbStatePath() string {
 	return filepath.Join(wbDataDir(), mmStateFileName)
 }
@@ -802,7 +805,7 @@ func cloneSettings(s mmSettings) mmSettings {
 	return out
 }
 
-// loadStateLocked reads the state file once per path and keeps it cached.
+// loadStateLocked reads the non-JSON state file once per path and keeps it cached.
 // A corrupt file is moved aside (`.corrupt`) instead of being overwritten, so
 // the user's settings can still be recovered by hand.
 func loadStateLocked() (*wbStateFile, error) {
@@ -812,6 +815,12 @@ func loadStateLocked() (*wbStateFile, error) {
 	}
 	state := emptyStateFile()
 	raw, err := os.ReadFile(path)
+	legacyPath := filepath.Join(wbDataDir(), mmLegacyStateFileName)
+	fromLegacy := false
+	if os.IsNotExist(err) {
+		raw, err = os.ReadFile(legacyPath)
+		fromLegacy = err == nil
+	}
 	switch {
 	case err == nil:
 		var parsed wbStateFile
@@ -825,6 +834,18 @@ func loadStateLocked() (*wbStateFile, error) {
 			if state.Realm == nil {
 				state.Realm = map[string]mmSettings{}
 			}
+			if fromLegacy {
+				saved, marshalErr := json.MarshalIndent(state, "", "  ")
+				if marshalErr != nil {
+					return nil, fmt.Errorf("cannot migrate model settings: %w", marshalErr)
+				}
+				if writeErr := atomicWriteFile(path, append(saved, '\n')); writeErr != nil {
+					return nil, fmt.Errorf("cannot migrate model settings: %w", writeErr)
+				}
+			}
+			if archiveErr := archiveLegacyStateFile(legacyPath); archiveErr != nil && !os.IsNotExist(archiveErr) {
+				guardLogf("model-manager: keeping legacy state file %s: %v", filepath.Base(legacyPath), archiveErr)
+			}
 		}
 	case os.IsNotExist(err):
 		// First run: defaults, nothing to persist yet.
@@ -834,6 +855,19 @@ func loadStateLocked() (*wbStateFile, error) {
 	modelsStateCache = state
 	modelsStatePath = path
 	return state, nil
+}
+
+// archiveLegacyStateFile moves a migrated .json state file out of CPA's
+// credential scan while preserving a backup beside it. The caller must only
+// invoke this after the replacement file was successfully written.
+func archiveLegacyStateFile(path string) error {
+	backup := path + ".migrated"
+	if _, err := os.Stat(backup); err == nil {
+		backup = fmt.Sprintf("%s.migrated-%d", path, time.Now().UnixNano())
+	} else if !os.IsNotExist(err) {
+		return err
+	}
+	return os.Rename(path, backup)
 }
 
 // loadState returns a copy of the current state file.
@@ -865,11 +899,13 @@ func loadState() (wbStateFile, error) {
 		Tiers:           cloneAccountTiers(state.Tiers),
 		FreeModelLimits: cloneFreeModelLimits(state.FreeModelLimits),
 		FreePaidUse: func() *freePaidUse {
-			if state.FreePaidUse == nil { return nil }
+			if state.FreePaidUse == nil {
+				return nil
+			}
 			v := *state.FreePaidUse
 			return &v
 		}(),
-		ExcludedModels:  append([]string(nil), state.ExcludedModels...),
+		ExcludedModels: append([]string(nil), state.ExcludedModels...),
 	}
 	for k, v := range state.Realm {
 		out.Realm[k] = cloneSettings(v)

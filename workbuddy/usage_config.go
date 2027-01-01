@@ -282,7 +282,7 @@ func configure(raw []byte) {
 	liveReload = nextLiveReload
 	liveReloadMu.Unlock()
 
-	// Cache tracing: explicit panel choice (workbuddy-state.json) > env default.
+	// Cache tracing: explicit panel choice (workbuddy-state.state) > env default.
 	applyCacheTracePreference()
 
 	// oauth_region: config_yaml > env WB_OAUTH_REGION > default (intl). The

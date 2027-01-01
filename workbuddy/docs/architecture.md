@@ -140,7 +140,7 @@ panel.html → /v0/management/plugins/workbuddy/accounts
    There is no panel-selected "active" account — one global choice used to leak
    across sessions, so a failover in one conversation moved another
    conversation onto an unrelated account and re-wrote its prompt cache.
-   Bindings persist to `session-affinity.json` so a restart does not move a
+   Bindings persist to `session-affinity.state` so a restart does not move a
    conversation.
 
 7. **No goroutine leaks across hot-reload.** The scheduler loop uses a

@@ -159,7 +159,7 @@ func managementRegistration() managementRegistrationResponse {
 			{Method: http.MethodGet, Path: base + "/dailybonus/status", Description: "Last daily-reward run summary (per account: day, score, lit dates) + schedule and toggle."},
 			{Method: http.MethodPost, Path: base + "/dailybonus/config", Description: "Toggle the scheduled Global daily-reward run (body: {enabled: true/false})."},
 			{Method: http.MethodGet, Path: base + "/cachetrace/config", Description: "Cache-tracing switch: enabled, the WB_CACHE_TRACE default, and whether the persisted panel choice overrides it."},
-			{Method: http.MethodPost, Path: base + "/cachetrace/config", Description: "Enable/disable content-free request fingerprints at runtime (body: {enabled: true/false}); persisted in workbuddy-state.json and wins over WB_CACHE_TRACE."},
+			{Method: http.MethodPost, Path: base + "/cachetrace/config", Description: "Enable/disable content-free request fingerprints at runtime (body: {enabled: true/false}); persisted in workbuddy-state.state and wins over WB_CACHE_TRACE."},
 			{Method: http.MethodPost, Path: base + "/free-paid/config", Description: "Persist the opt-in free-first paid fallback switch (body: {enabled: true/false})."},
 			{Method: http.MethodGet, Path: base + "/models/exclusions", Description: "Read the global model exclusions list."},
 			{Method: http.MethodPost, Path: base + "/models/exclusions", Description: "Persist the global model exclusions list (body: {excluded_models: [...]})."},

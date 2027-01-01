@@ -61,8 +61,8 @@ func TestUpdateSkipMigratesOldRootPathWithoutLosingRealms(t *testing.T) {
 	if err := updateRealmSettings(realmGlobal, s); err != nil {
 		t.Fatal(err)
 	}
-	// Prior updater used root/workbuddy-state.json; MM used .codebuddy_data.
-	legacy := filepath.Join(root, mmStateFileName)
+	// The pre-migration plugin state used root/workbuddy-state.json.
+	legacy := filepath.Join(root, mmLegacyStateFileName)
 	if err := os.WriteFile(legacy, []byte(`{"update":{"seenVersion":"0.9.8"}}`), 0600); err != nil {
 		t.Fatal(err)
 	}
